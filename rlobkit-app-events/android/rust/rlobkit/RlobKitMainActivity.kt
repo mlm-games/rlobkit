@@ -660,11 +660,7 @@ class RlobKitMainActivity : NativeActivity() {
             }
         }
 
-        /**
-         * Shares the file at [path] through the system share sheet. The file
-         * is copied into MediaStore first so the intent carries a content
-         * URI (no FileProvider dependency). Callable from any thread.
-         */
+        /** Shares [path] via the system share sheet (MediaStore URI). Any thread. */
         @JvmStatic
         fun shareFile(path: String, mime: String) {
             current?.get()?.let { activity ->
@@ -672,10 +668,7 @@ class RlobKitMainActivity : NativeActivity() {
             }
         }
 
-        /**
-         * Opens the file at [path] in the default viewer for [mime], via a
-         * MediaStore content URI. Callable from any thread.
-         */
+        /** Opens [path] in the default viewer for [mime]. Any thread. */
         @JvmStatic
         fun openFile(path: String, mime: String) {
             current?.get()?.let { activity ->
