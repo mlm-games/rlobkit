@@ -52,9 +52,18 @@ pub enum SwipeEdge {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BackEvent {
     /// The gesture began. There is no cancellation yet.
-    Started { edge: SwipeEdge },
+    Started {
+        edge: SwipeEdge,
+        /// The finger's Y in window px where the gesture began.
+        touch_y: f32,
+    },
     /// The gesture moved, `0.0` at the start and `1.0` fully committed.
-    Progress { progress: f32, edge: SwipeEdge },
+    Progress {
+        progress: f32,
+        edge: SwipeEdge,
+        /// The finger's current Y in window px.
+        touch_y: f32,
+    },
     /// The gesture was abandoned and the app is staying put.
     Cancelled,
     /// The gesture completed; the back was dispatched.
@@ -68,6 +77,7 @@ static EVENTS: Subscriber<BackEvent> = Subscriber::new();
 static HANDLED: AtomicBool = AtomicBool::new(false);
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static PROGRESS_BITS: AtomicU32 = AtomicU32::new(0);
+static TOUCH_Y_BITS: AtomicU32 = AtomicU32::new(0);
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 static BRIDGE_AVAILABLE: AtomicBool = AtomicBool::new(true);
 
@@ -149,6 +159,23 @@ pub fn progress() -> f32 {
     }
 }
 
+/// The finger's most recently reported Y in window px.
+///
+/// Kept after the finger lifts, like the edge, so a settling view can keep
+/// following the gesture's last position. `0.0` before any gesture.
+pub fn touch_y() -> f32 {
+    f32::from_bits(TOUCH_Y_BITS.load(Ordering::Relaxed))
+}
+
+fn store_touch_y(touch_y: f32) {
+    let touch_y = if touch_y.is_finite() {
+        touch_y.max(0.0)
+    } else {
+        0.0
+    };
+    TOUCH_Y_BITS.store(touch_y.to_bits(), Ordering::Relaxed);
+}
+
 /// Called by the JNI `nativeOnBack` bridge.
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 pub(crate) fn invoke() -> BackOutcome {
@@ -163,11 +190,15 @@ pub(crate) fn invoke() -> BackOutcome {
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 pub(crate) fn dispatch(event: BackEvent) {
     match event {
-        BackEvent::Started { .. } => {
+        BackEvent::Started { touch_y, .. } => {
             ACTIVE.store(true, Ordering::Relaxed);
             PROGRESS_BITS.store(0.0f32.to_bits(), Ordering::Relaxed);
+            store_touch_y(touch_y);
         }
-        BackEvent::Progress { progress, .. } => {
+        BackEvent::Progress {
+            progress, touch_y, ..
+        } => {
+            store_touch_y(touch_y);
             let progress = if progress.is_finite() {
                 progress.clamp(0.0, 1.0)
             } else {

@@ -81,15 +81,19 @@ fn memory_pressure(level: i32) -> MemoryPressure {
     }
 }
 
-fn back_event(phase: i32, progress: f32, edge: i32) -> Option<BackEvent> {
+fn back_event(phase: i32, progress: f32, edge: i32, touch_y: f32) -> Option<BackEvent> {
     let edge = if edge == SWIPE_EDGE_RIGHT {
         SwipeEdge::Right
     } else {
         SwipeEdge::Left
     };
     match phase {
-        EVENT_STARTED => Some(BackEvent::Started { edge }),
-        EVENT_PROGRESS => Some(BackEvent::Progress { progress, edge }),
+        EVENT_STARTED => Some(BackEvent::Started { edge, touch_y }),
+        EVENT_PROGRESS => Some(BackEvent::Progress {
+            progress,
+            edge,
+            touch_y,
+        }),
         EVENT_CANCELLED => Some(BackEvent::Cancelled),
         EVENT_INVOKED => Some(BackEvent::Invoked),
         _ => None,
@@ -268,7 +272,8 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeOnBack(
 
 /// Called from `OnBackAnimationCallback` on Android 14 and later. `phase` is one
 /// of the `EVENT_*` discriminants, `progress` is meaningful only for
-/// `EVENT_PROGRESS`, and `edge` is Android's `SWIPE_EDGE_*` value.
+/// `EVENT_PROGRESS`, `edge` is Android's `SWIPE_EDGE_*` value, and `touch_y`
+/// is the finger's window Y in px.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeOnBackEvent(
     _env: EnvUnowned,
@@ -276,8 +281,9 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeOnBackEvent(
     phase: jint,
     progress: jfloat,
     edge: jint,
+    touch_y: jfloat,
 ) {
-    if let Some(event) = back_event(phase, progress, edge) {
+    if let Some(event) = back_event(phase, progress, edge, touch_y) {
         crate::back::dispatch(event);
     }
 }

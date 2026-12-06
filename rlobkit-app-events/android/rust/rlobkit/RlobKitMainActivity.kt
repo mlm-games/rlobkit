@@ -3,8 +3,11 @@ package rust.rlobkit
 import android.app.NativeActivity
 import android.app.WallpaperManager
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.MediaStore
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -26,6 +29,7 @@ import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import java.io.File
 import java.lang.ref.WeakReference
 
 /**
@@ -357,11 +361,11 @@ class RlobKitMainActivity : NativeActivity() {
             object : OnBackAnimationCallback {
                 override fun onBackStarted(event: BackEvent) {
                     backGestureInProgress = true
-                    dispatchBackEvent(EVENT_STARTED, 0f, event.swipeEdge)
+                    dispatchBackEvent(EVENT_STARTED, 0f, event.swipeEdge, event.touchY)
                 }
 
                 override fun onBackProgressed(event: BackEvent) {
-                    dispatchBackEvent(EVENT_PROGRESS, event.progress.coerceIn(0f, 1f), event.swipeEdge)
+                    dispatchBackEvent(EVENT_PROGRESS, event.progress.coerceIn(0f, 1f), event.swipeEdge, event.touchY)
                 }
 
                 override fun onBackCancelled() {
@@ -407,9 +411,9 @@ class RlobKitMainActivity : NativeActivity() {
         applyBackHandled(pending)
     }
 
-    private fun dispatchBackEvent(phase: Int, progress: Float, edge: Int = SWIPE_EDGE_LEFT) {
+    private fun dispatchBackEvent(phase: Int, progress: Float, edge: Int = SWIPE_EDGE_LEFT, touchY: Float = 0f) {
         try {
-            nativeOnBackEvent(phase, progress, edge)
+            nativeOnBackEvent(phase, progress, edge, touchY)
         } catch (_: UnsatisfiedLinkError) {
         }
     }
@@ -432,6 +436,49 @@ class RlobKitMainActivity : NativeActivity() {
         dispatchBackEvent(EVENT_INVOKED, 1f)
         if (outcome != BACK_CONSUMED && outcome != BACK_CROSS_ACTIVITY) finish()
         settleBackHandling()
+    }
+
+    private fun shareOrOpenFile(path: String, mime: String, open: Boolean) {
+        val uri = insertIntoMediaStore(File(path), mime) ?: return
+        val type = mime.ifBlank { "application/octet-stream" }
+        val intent = if (open) {
+            Intent(Intent.ACTION_VIEW).setDataAndType(uri, type)
+        } else {
+            Intent(Intent.ACTION_SEND).apply {
+                setType(type)
+                putExtra(Intent.EXTRA_STREAM, uri)
+            }
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(if (open) intent else Intent.createChooser(intent, null))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun insertIntoMediaStore(file: File, mime: String): Uri? {
+        val collection = when {
+            mime.startsWith("image/") -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            mime.startsWith("video/") -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            else -> MediaStore.Files.getContentUri("external")
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mime)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Sages")
+            }
+        }
+        val uri = contentResolver.insert(collection, values) ?: return null
+        return try {
+            contentResolver.openOutputStream(uri)?.use { out ->
+                file.inputStream().use { it.copyTo(out) }
+            } ?: uri
+            uri
+        } catch (_: Exception) {
+            contentResolver.delete(uri, null, null)
+            null
+        }
     }
 
     /**
@@ -508,8 +555,9 @@ class RlobKitMainActivity : NativeActivity() {
     external fun nativeOnBack(): Int
 
     /** Predictive-back gesture phases, forwarded to the native side.
-     *  `edge` is Android's `SWIPE_EDGE_LEFT` / `SWIPE_EDGE_RIGHT`. */
-    external fun nativeOnBackEvent(phase: Int, progress: Float, edge: Int)
+     *  `edge` is Android's `SWIPE_EDGE_LEFT` / `SWIPE_EDGE_RIGHT`, and
+     *  `touchY` is the finger's window Y in px. */
+    external fun nativeOnBackEvent(phase: Int, progress: Float, edge: Int, touchY: Float)
 
     external fun nativeStatusBarVisible(): Boolean
 
@@ -609,6 +657,29 @@ class RlobKitMainActivity : NativeActivity() {
         fun finishActivity() {
             current?.get()?.let { activity ->
                 activity.runOnUiThread { activity.finish() }
+            }
+        }
+
+        /**
+         * Shares the file at [path] through the system share sheet. The file
+         * is copied into MediaStore first so the intent carries a content
+         * URI (no FileProvider dependency). Callable from any thread.
+         */
+        @JvmStatic
+        fun shareFile(path: String, mime: String) {
+            current?.get()?.let { activity ->
+                activity.runOnUiThread { activity.shareOrOpenFile(path, mime, open = false) }
+            }
+        }
+
+        /**
+         * Opens the file at [path] in the default viewer for [mime], via a
+         * MediaStore content URI. Callable from any thread.
+         */
+        @JvmStatic
+        fun openFile(path: String, mime: String) {
+            current?.get()?.let { activity ->
+                activity.runOnUiThread { activity.shareOrOpenFile(path, mime, open = true) }
             }
         }
 
