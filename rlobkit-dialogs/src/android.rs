@@ -1289,7 +1289,11 @@ fn capture_values<'a>(
     let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
     let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
     if let Some(name) = display_name {
-        for (key, value) in [("DISPLAY_NAME", name), ("RELATIVE_PATH", "DCIM/Sages")] {
+        for (key, value) in [
+            ("_display_name", name),
+            ("mime_type", "image/jpeg"),
+            ("relative_path", "DCIM/Sages"),
+        ] {
             let jkey = JString::new(env, key)?;
             let jvalue = JString::new(env, value)?;
             env.call_method(
@@ -1312,7 +1316,7 @@ fn capture_values<'a>(
             &[JValue::Int(if pending { 1 } else { 0 })],
         )?
         .l()?;
-    let pending_key = JString::new(env, "IS_PENDING")?;
+    let pending_key = JString::new(env, "is_pending")?;
     env.call_method(
         &values,
         jni_str!("put"),
