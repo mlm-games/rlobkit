@@ -1336,7 +1336,7 @@ fn create_pending_capture_image(env: &mut Env<'_>) -> Result<(String, String), J
         .unwrap_or(0);
     let display_name = format!("sages-capture-{millis}.jpg");
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, Some(&display_name), true)?;
+    let values = capture_values(env, Some(&display_name), false)?;
     let media_class = env.find_class(jni_str!("android/provider/MediaStore$Images$Media"))?;
     let collection = env
         .get_static_field(
