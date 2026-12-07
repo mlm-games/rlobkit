@@ -23,6 +23,10 @@ const REQUEST_OPEN_SINGLE: i32 = 41001;
 const REQUEST_OPEN_MULTI: i32 = 41002;
 const REQUEST_OPEN_DIRECTORY: i32 = 41003;
 const REQUEST_CREATE_DOCUMENT: i32 = 41004;
+const REQUEST_CAPTURE_PHOTO: i32 = 41005;
+
+const ACTION_IMAGE_CAPTURE: &str = "android.media.action.IMAGE_CAPTURE";
+const EXTRA_OUTPUT: &str = "output";
 
 const RESULT_OK: i32 = -1;
 const WAIT_TIMEOUT: Duration = Duration::from_secs(120);
@@ -248,6 +252,10 @@ jni::bind_java_type! {
         fn put_extra_string_array {
             name = "putExtra",
             sig = (name: JString, value: JString[]) -> Intent,
+        },
+        fn put_extra_uri {
+            name = "putExtra",
+            sig = (name: JString, value: Uri) -> Intent,
         },
         fn get_data() -> Uri,
         fn get_clip_data() -> ClipData,
@@ -1258,6 +1266,171 @@ fn uris_from_result(result: ActivityResult, allow_multiple: bool) -> Vec<String>
             .chain(result.clip_uris.into_iter().take(1))
             .collect()
     }
+}
+
+fn content_resolver<'a>(env: &mut Env<'a>) -> Result<JObject<'a>, JniError> {
+    let context = current_context(env)?;
+    let resolver = env
+        .call_method(
+            &context,
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
+            &[],
+        )?
+        .l()?;
+    Ok(resolver)
+}
+
+fn capture_values<'a>(
+    env: &mut Env<'a>,
+    display_name: Option<&str>,
+    pending: bool,
+) -> Result<JObject<'a>, JniError> {
+    let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
+    let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
+    if let Some(name) = display_name {
+        for (key, value) in [
+            ("DISPLAY_NAME", name),
+            ("MIME_TYPE", "image/jpeg"),
+            ("RELATIVE_PATH", "DCIM/Sages"),
+        ] {
+            let jkey = JString::new(env, key)?;
+            let jvalue = JString::new(env, value)?;
+            env.call_method(
+                &values,
+                jni_str!("put"),
+                jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+                &[
+                    JValue::Object(&jkey.into()),
+                    JValue::Object(&jvalue.into()),
+                ],
+            )?;
+        }
+    }
+    let int_class = env.find_class(jni_str!("java/lang/Integer"))?;
+    let pending_value = env
+        .call_static_method(
+            int_class,
+            jni_str!("valueOf"),
+            jni_sig!("(I)Ljava/lang/Integer;"),
+            &[JValue::Int(if pending { 1 } else { 0 })],
+        )?
+        .l()?;
+    let pending_key = JString::new(env, "IS_PENDING")?;
+    env.call_method(
+        &values,
+        jni_str!("put"),
+        jni_sig!("(Ljava/lang/String;Ljava/lang/Integer;)V"),
+        &[
+            JValue::Object(&pending_key.into()),
+            JValue::Object(&pending_value),
+        ],
+    )?;
+    Ok(values)
+}
+
+fn create_pending_capture_image(env: &mut Env<'_>) -> Result<(String, String), JniError> {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let display_name = format!("sages-capture-{millis}.jpg");
+    let resolver = content_resolver(env)?;
+    let values = capture_values(env, Some(&display_name), true)?;
+    let media_class = env.find_class(jni_str!("android/provider/MediaStore$Images$Media"))?;
+    let collection = env
+        .get_static_field(
+            &media_class,
+            jni_str!("EXTERNAL_CONTENT_URI"),
+            jni_sig!("Landroid/net/Uri;"),
+        )?
+        .l()?;
+    let uri = env
+        .call_method(
+            &resolver,
+            jni_str!("insert"),
+            jni_sig!("(Landroid/net/Uri;Landroid/content/ContentValues;)Landroid/net/Uri;"),
+            &[JValue::Object(&collection), JValue::Object(&values)],
+        )?
+        .l()?;
+    let text_obj = env
+        .call_method(&uri, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?
+        .l()?;
+    let text = JString::cast_local(env, text_obj)?;
+    let uri_string = text.try_to_string(env)?;
+    Ok((uri_string, display_name))
+}
+
+fn parse_uri<'a>(env: &mut Env<'a>, uri: &str) -> Result<Uri<'a>, JniError> {
+    let text = JString::new(env, uri)?;
+    Uri::parse(env, text)
+}
+
+fn set_capture_pending(env: &mut Env<'_>, uri: &str, pending: bool) -> Result<(), JniError> {
+    let resolver = content_resolver(env)?;
+    let values = capture_values(env, None, pending)?;
+    let juri = parse_uri(env, uri)?;
+    env.call_method(
+        &resolver,
+        jni_str!("update"),
+        jni_sig!(
+            "(Landroid/net/Uri;Landroid/content/ContentValues;Ljava/lang/String;[Ljava/lang/String;)I"
+        ),
+        &[
+            JValue::Object(&juri),
+            JValue::Object(&values),
+            JValue::Object(&JObject::null()),
+            JValue::Object(&JObject::null()),
+        ],
+    )?;
+    Ok(())
+}
+
+fn delete_capture_image(env: &mut Env<'_>, uri: &str) -> Result<(), JniError> {
+    let resolver = content_resolver(env)?;
+    let juri = parse_uri(env, uri)?;
+    env.call_method(
+        &resolver,
+        jni_str!("delete"),
+        jni_sig!("(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I"),
+        &[
+            JValue::Object(&juri),
+            JValue::Object(&JObject::null()),
+            JValue::Object(&JObject::null()),
+        ],
+    )?;
+    Ok(())
+}
+
+pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+    let (uri_string, display_name) = with_android_env(create_pending_capture_image)?;
+    let intent = with_android_env(|env| {
+        let action = JString::new(env, ACTION_IMAGE_CAPTURE)?;
+        let intent = Intent::new(env, action)?;
+        let uri = parse_uri(env, &uri_string)?;
+        let key = JString::new(env, EXTRA_OUTPUT)?;
+        let intent = intent.put_extra_uri(env, key, uri)?;
+        let _ = env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(FLAG_GRANT_WRITE_URI_PERMISSION)],
+        )?;
+        env.new_cast_global_ref::<Intent>(&intent)
+    })?;
+    let result = launch_and_wait(intent, REQUEST_CAPTURE_PHOTO)?;
+    if result.result_code != RESULT_OK {
+        let _ = with_android_env(|env| delete_capture_image(env, &uri_string));
+        return Ok(None);
+    }
+    with_android_env(|env| set_capture_pending(env, &uri_string, false))?;
+    let size = resolve_size(&uri_string);
+    Ok(Some(PlatformFile::from_uri(
+        display_name,
+        uri_string,
+        size,
+        Some("image/jpeg".to_string()),
+    )))
 }
 
 pub async fn open_file_picker(

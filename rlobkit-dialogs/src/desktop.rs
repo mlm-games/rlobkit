@@ -6,6 +6,12 @@ use std::io;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
+pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+    Err(RlobKitError::UnsupportedOperation(
+        "Camera capture is not supported on desktop".into(),
+    ))
+}
+
 pub async fn open_file_picker(
     opts: OpenFileOptions,
 ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {

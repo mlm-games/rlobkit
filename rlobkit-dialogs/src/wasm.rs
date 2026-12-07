@@ -7,6 +7,12 @@ use std::num::NonZeroUsize;
 use std::path::Path;
 use wasm_bindgen::JsCast;
 
+pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+    Err(RlobKitError::UnsupportedOperation(
+        "Camera capture is not supported on WASM".into(),
+    ))
+}
+
 pub async fn open_file_picker(
     opts: OpenFileOptions,
 ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {

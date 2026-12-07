@@ -28,6 +28,7 @@ pub struct OpenDirectoryOptions {
 }
 
 trait PlatformBackend {
+    async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError>;
     async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError>;
     async fn open_directory_picker(opts: OpenDirectoryOptions) -> Result<Option<PlatformDirectory>, RlobKitError>;
     async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFile>, RlobKitError>;
@@ -40,6 +41,10 @@ struct Backend;
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 impl PlatformBackend for Backend {
+    async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+        crate::desktop::capture_photo().await
+    }
+
     async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::desktop::open_file_picker(opts).await
     }
@@ -66,6 +71,10 @@ struct Backend;
 
 #[cfg(target_arch = "wasm32")]
 impl PlatformBackend for Backend {
+    async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+        crate::wasm::capture_photo().await
+    }
+
     async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::wasm::open_file_picker(opts).await
     }
@@ -92,6 +101,10 @@ struct Backend;
 
 #[cfg(target_os = "android")]
 impl PlatformBackend for Backend {
+    async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+        crate::android::capture_photo().await
+    }
+
     async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::android::open_file_picker(opts).await
     }
@@ -116,6 +129,10 @@ impl PlatformBackend for Backend {
 pub struct RlobKit;
 
 impl RlobKit {
+    pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+        Backend::capture_photo().await
+    }
+
     pub async fn open_file_picker(
         opts: OpenFileOptions,
     ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
