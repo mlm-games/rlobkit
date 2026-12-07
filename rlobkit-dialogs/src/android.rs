@@ -1289,11 +1289,7 @@ fn capture_values<'a>(
     let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
     let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
     if let Some(name) = display_name {
-        for (key, value) in [
-            ("DISPLAY_NAME", name),
-            ("MIME_TYPE", "image/jpeg"),
-            ("RELATIVE_PATH", "DCIM/Sages"),
-        ] {
+        for (key, value) in [("DISPLAY_NAME", name), ("RELATIVE_PATH", "DCIM/Sages")] {
             let jkey = JString::new(env, key)?;
             let jvalue = JString::new(env, value)?;
             env.call_method(
