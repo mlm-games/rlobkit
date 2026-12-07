@@ -1,5 +1,6 @@
 package rust.rlobkit;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ComponentName;
 import android.content.ContentResolver;
@@ -20,6 +21,7 @@ public final class RlobKitPickerActivity extends Activity {
     private static final String EXTRA_TARGET_INTENT = "rust.rlobkit.extra.TARGET_INTENT";
     private static final String EXTRA_REQUEST_CODE = "rust.rlobkit.extra.REQUEST_CODE";
     private static final String EXTRA_OPEN_FD = "rust.rlobkit.extra.OPEN_FD";
+    private static final String EXTRA_REQUEST_CAMERA_PERMISSION = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
     private static final String NATIVE_LIB_META_KEY = "android.app.lib_name";
     private static final int REQUEST_CREATE_DOCUMENT = 41004;
 
@@ -228,8 +230,18 @@ public final class RlobKitPickerActivity extends Activity {
             return;
         }
 
-        Intent targetIntent = launcherIntent.getParcelableExtra(EXTRA_TARGET_INTENT);
         int requestCode = launcherIntent.getIntExtra(EXTRA_REQUEST_CODE, -1);
+
+        if (launcherIntent.getBooleanExtra(EXTRA_REQUEST_CAMERA_PERMISSION, false)) {
+            if (requestCode < 0) {
+                finish();
+                return;
+            }
+            requestPermissions(new String[]{Manifest.permission.CAMERA}, requestCode);
+            return;
+        }
+
+        Intent targetIntent = launcherIntent.getParcelableExtra(EXTRA_TARGET_INTENT);
 
         if (targetIntent == null || requestCode < 0) {
             finish();
@@ -237,6 +249,15 @@ public final class RlobKitPickerActivity extends Activity {
         }
 
         startActivityForResult(targetIntent, requestCode);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        dispatchNativeResult(requestCode, granted ? RESULT_OK : RESULT_CANCELED, null);
+        setResult(RESULT_CANCELED);
+        finish();
     }
 
     @Override

@@ -24,6 +24,9 @@ const REQUEST_OPEN_MULTI: i32 = 41002;
 const REQUEST_OPEN_DIRECTORY: i32 = 41003;
 const REQUEST_CREATE_DOCUMENT: i32 = 41004;
 const REQUEST_CAPTURE_PHOTO: i32 = 41005;
+const REQUEST_CAMERA_PERMISSION: i32 = 41006;
+
+const EXTRA_REQUEST_CAMERA_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
 
 const ACTION_IMAGE_CAPTURE: &str = "android.media.action.IMAGE_CAPTURE";
 const EXTRA_OUTPUT: &str = "output";
@@ -1402,7 +1405,67 @@ fn delete_capture_image(env: &mut Env<'_>, uri: &str) -> Result<(), JniError> {
     Ok(())
 }
 
+fn has_camera_permission() -> Result<bool, RlobKitError> {
+    with_android_env(|env| {
+        let context = current_context(env)?;
+        let permission = JString::new(env, "android.permission.CAMERA")?;
+        let granted = env
+            .call_method(
+                &context,
+                jni_str!("checkSelfPermission"),
+                jni_sig!("(Ljava/lang/String;)I"),
+                &[JValue::Object(&permission)],
+            )?
+            .i()?;
+        Ok(granted == 0)
+    })
+}
+
+fn request_camera_permission() -> Result<bool, RlobKitError> {
+    begin_request(REQUEST_CAMERA_PERMISSION)?;
+    let launch_result = with_android_env(|env| {
+        let context = current_context(env)?;
+        let dummy_action = JString::new(env, "")?;
+        let dummy_target = Intent::new(env, dummy_action)?;
+        let helper_intent = build_helper_launch_intent(
+            env,
+            &context,
+            &dummy_target,
+            REQUEST_CAMERA_PERMISSION,
+        )?;
+        let key = JString::new(env, EXTRA_REQUEST_CAMERA_PERMISSION)?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Z)Landroid/content/Intent;"),
+            &[JValue::Object(&key), JValue::Bool(true as _)],
+        )?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+        )?;
+        env.call_method(
+            &context,
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&helper_intent)],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = launch_result {
+        cancel_request();
+        return Err(error);
+    }
+    let result = wait_for_result(REQUEST_CAMERA_PERMISSION)?;
+    Ok(result.result_code == RESULT_OK)
+}
+
 pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+    if !has_camera_permission()? && !request_camera_permission()? {
+        return Ok(None);
+    }
     let (uri_string, display_name) = with_android_env(create_pending_capture_image)?;
     let intent = with_android_env(|env| {
         let action = JString::new(env, ACTION_IMAGE_CAPTURE)?;
