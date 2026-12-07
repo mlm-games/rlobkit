@@ -256,10 +256,7 @@ jni::bind_java_type! {
             name = "putExtra",
             sig = (name: JString, value: JString[]) -> Intent,
         },
-        fn put_extra_uri {
-            name = "putExtra",
-            sig = (name: JString, value: Uri) -> Intent,
-        },
+
         fn get_data() -> Uri,
         fn get_clip_data() -> ClipData,
         fn get_flags() -> jint,
@@ -1472,7 +1469,15 @@ pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
         let intent = Intent::new(env, action)?;
         let uri = parse_uri(env, &uri_string)?;
         let key = JString::new(env, EXTRA_OUTPUT)?;
-        let intent = intent.put_extra_uri(env, key, uri)?;
+        let intent = env
+            .call_method(
+                &intent,
+                jni_str!("putExtra"),
+                jni_sig!("(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;"),
+                &[JValue::Object(&key.into()), JValue::Object(&uri)],
+            )?
+            .l()?;
+        let intent = Intent::cast_local(env, intent)?;
         let _ = env.call_method(
             &intent,
             jni_str!("addFlags"),
