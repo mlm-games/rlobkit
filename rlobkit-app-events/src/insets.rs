@@ -105,6 +105,10 @@ pub struct WindowInsets {
     /// is not animating. Lets a custom text input track the keyboard instead of
     /// jumping when the animation ends.
     pub ime_animation_progress: f32,
+
+    /// Physical corner radius of the display in px, or 0 when the platform
+    /// does not report one (before API 31).
+    pub corner_radius: f32,
 }
 
 impl WindowInsets {

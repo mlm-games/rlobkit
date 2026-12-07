@@ -20,6 +20,7 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
 import android.view.KeyEvent
+import android.view.RoundedCorner
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
@@ -258,6 +259,11 @@ class RlobKitMainActivity : NativeActivity() {
                 val gestures = insets.getInsets(WindowInsets.Type.systemGestures())
                 val mandatory = insets.getInsets(WindowInsets.Type.mandatorySystemGestures())
                 val tappable = insets.getInsets(WindowInsets.Type.tappableElement())
+                val cornerRadius = if (Build.VERSION.SDK_INT >= 31) {
+                    insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)?.radius?.toFloat() ?: 0f
+                } else {
+                    0f
+                }
                 try {
                     nativeOnWindowInsets(
                         bars.top.toFloat(), bars.bottom.toFloat(),
@@ -272,6 +278,7 @@ class RlobKitMainActivity : NativeActivity() {
                         visibility(insets, WindowInsets.Type.ime()),
                         visibility(insets, WindowInsets.Type.captionBar()),
                         imeAnimationProgress,
+                        cornerRadius,
                     )
                 } catch (_: UnsatisfiedLinkError) {
                 }
@@ -291,6 +298,7 @@ class RlobKitMainActivity : NativeActivity() {
                         0, 0, 0, 0,
                         0, 0, 0, 0,
                         VISIBILITY_UNSET, VISIBILITY_UNSET, VISIBILITY_UNSET, VISIBILITY_UNSET,
+                        0f,
                         0f,
                     )
                 } catch (_: UnsatisfiedLinkError) {
@@ -545,6 +553,7 @@ class RlobKitMainActivity : NativeActivity() {
         tappableLeft: Int, tappableTop: Int, tappableRight: Int, tappableBottom: Int,
         statusVisible: Int, navigationVisible: Int, imeVisible: Int, captionVisible: Int,
         imeAnimationProgress: Float,
+        cornerRadiusPx: Float,
     )
 
     external fun nativeOnTheme(dynamicAvailable: Boolean, palette: ByteArray?)

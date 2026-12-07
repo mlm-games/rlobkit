@@ -179,6 +179,7 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeOnWindowInset
     ime_visible: jint,
     caption_visible: jint,
     ime_animation_progress: jfloat,
+    corner_radius_px: jfloat,
 ) {
     crate::insets::set_window_insets(WindowInsets {
         top: top_px,
@@ -200,6 +201,7 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeOnWindowInset
         ime: region_visibility(ime_visible),
         caption_bar: region_visibility(caption_visible),
         ime_animation_progress,
+        corner_radius: corner_radius_px,
     });
 }
 
