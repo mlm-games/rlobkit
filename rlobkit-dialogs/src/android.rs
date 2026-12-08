@@ -25,8 +25,12 @@ const REQUEST_OPEN_DIRECTORY: i32 = 41003;
 const REQUEST_CREATE_DOCUMENT: i32 = 41004;
 const REQUEST_CAPTURE_PHOTO: i32 = 41005;
 const REQUEST_CAMERA_PERMISSION: i32 = 41006;
+const REQUEST_DEVICE_CREDENTIAL: i32 = 41008;
 
 const EXTRA_REQUEST_CAMERA_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
+const EXTRA_REQUEST_DEVICE_CREDENTIAL: &str = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
+const EXTRA_CREDENTIAL_TITLE: &str = "rust.rlobkit.extra.CREDENTIAL_TITLE";
+const EXTRA_CREDENTIAL_SUBTITLE: &str = "rust.rlobkit.extra.CREDENTIAL_SUBTITLE";
 
 const ACTION_IMAGE_CAPTURE: &str = "android.media.action.IMAGE_CAPTURE";
 const EXTRA_OUTPUT: &str = "output";
@@ -1416,6 +1420,95 @@ fn has_camera_permission() -> Result<bool, RlobKitError> {
             .i()?;
         Ok(granted == 0)
     })
+}
+
+pub fn is_device_secure() -> bool {
+    with_android_env(|env| {
+        let context = current_context(env)?;
+        let service = JString::new(env, "keyguard")?;
+        let manager = env
+            .call_method(
+                &context,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&service.into())],
+            )?
+            .l()?;
+        if manager.is_null() {
+            return Ok(false);
+        }
+        let secure = env
+            .call_method(&manager, jni_str!("isDeviceSecure"), jni_sig!("()Z"), &[])?
+            .z()?;
+        Ok(secure)
+    })
+    .unwrap_or(false)
+}
+
+pub fn request_device_credential_blocking(
+    title: &str,
+    subtitle: &str,
+) -> Result<bool, RlobKitError> {
+    begin_request(REQUEST_DEVICE_CREDENTIAL)?;
+    let launch_result = with_android_env(|env| {
+        let context = current_context(env)?;
+        let dummy_action = JString::new(env, "")?;
+        let dummy_target = Intent::new(env, dummy_action)?;
+        let helper_intent = build_helper_launch_intent(
+            env,
+            &context,
+            &dummy_target,
+            REQUEST_DEVICE_CREDENTIAL,
+        )?;
+        let key = JString::new(env, EXTRA_REQUEST_DEVICE_CREDENTIAL)?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Z)Landroid/content/Intent;"),
+            &[JValue::Object(&key), JValue::Bool(true as _)],
+        )?;
+        let key_title = JString::new(env, EXTRA_CREDENTIAL_TITLE)?;
+        let title_value = JString::new(env, title)?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+            &[
+                JValue::Object(&key_title.into()),
+                JValue::Object(&title_value.into()),
+            ],
+        )?;
+        let key_subtitle = JString::new(env, EXTRA_CREDENTIAL_SUBTITLE)?;
+        let subtitle_value = JString::new(env, subtitle)?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+            &[
+                JValue::Object(&key_subtitle.into()),
+                JValue::Object(&subtitle_value.into()),
+            ],
+        )?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+        )?;
+        env.call_method(
+            &context,
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&helper_intent)],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = launch_result {
+        cancel_request();
+        return Err(error);
+    }
+    let result = wait_for_result(REQUEST_DEVICE_CREDENTIAL)?;
+    Ok(result.result_code == RESULT_OK)
 }
 
 fn request_camera_permission() -> Result<bool, RlobKitError> {

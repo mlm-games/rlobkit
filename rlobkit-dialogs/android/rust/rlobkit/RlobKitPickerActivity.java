@@ -2,6 +2,7 @@ package rust.rlobkit;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.KeyguardManager;
 import android.content.ComponentName;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -23,6 +24,9 @@ public final class RlobKitPickerActivity extends Activity {
     private static final String EXTRA_OPEN_FD = "rust.rlobkit.extra.OPEN_FD";
     private static final String EXTRA_REQUEST_CAMERA_PERMISSION = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
     private static final String EXTRA_REQUEST_LOCATION_PERMISSION = "rust.rlobkit.extra.REQUEST_LOCATION_PERMISSION";
+    private static final String EXTRA_REQUEST_DEVICE_CREDENTIAL = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
+    private static final String EXTRA_CREDENTIAL_TITLE = "rust.rlobkit.extra.CREDENTIAL_TITLE";
+    private static final String EXTRA_CREDENTIAL_SUBTITLE = "rust.rlobkit.extra.CREDENTIAL_SUBTITLE";
     private static final String NATIVE_LIB_META_KEY = "android.app.lib_name";
     private static final int REQUEST_CREATE_DOCUMENT = 41004;
 
@@ -251,6 +255,24 @@ public final class RlobKitPickerActivity extends Activity {
                 Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_COARSE_LOCATION
             }, requestCode);
+            return;
+        }
+
+        if (launcherIntent.getBooleanExtra(EXTRA_REQUEST_DEVICE_CREDENTIAL, false)) {
+            if (requestCode < 0) {
+                finish();
+                return;
+            }
+            KeyguardManager keyguardManager = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+            Intent credentialIntent = keyguardManager == null ? null : keyguardManager.createConfirmDeviceCredentialIntent(
+                launcherIntent.getStringExtra(EXTRA_CREDENTIAL_TITLE),
+                launcherIntent.getStringExtra(EXTRA_CREDENTIAL_SUBTITLE));
+            if (credentialIntent == null) {
+                dispatchNativeResult(requestCode, RESULT_CANCELED, null);
+                finish();
+                return;
+            }
+            startActivityForResult(credentialIntent, requestCode);
             return;
         }
 
