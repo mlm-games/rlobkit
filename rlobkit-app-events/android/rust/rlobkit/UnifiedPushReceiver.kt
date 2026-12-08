@@ -32,6 +32,10 @@ class UnifiedPushReceiver : PushService() {
         Log.w(TAG, "registration failed for $instance: $reason")
     }
 
+    override fun onUnregistered(instance: String) {
+        Log.i(TAG, "unregistered for $instance")
+    }
+
     private external fun nativeOnMessage(message: ByteArray)
 
     private external fun nativeOnEndpoint(endpoint: String)

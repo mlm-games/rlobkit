@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "rlobkit-app-events"
-version = "0.8.16"
+version = "0.8.17"
 dependencies = [
  "jni 0.22.4",
  "jni-min-helper",
@@ -1073,7 +1073,7 @@ dependencies = [
 
 [[package]]
 name = "rlobkit-core"
-version = "0.8.16"
+version = "0.8.17"
 dependencies = [
  "bytes",
  "dirs",
@@ -1084,7 +1084,7 @@ dependencies = [
 
 [[package]]
 name = "rlobkit-dialogs"
-version = "0.8.16"
+version = "0.8.17"
 dependencies = [
  "bytes",
  "futures-lite",
@@ -1103,7 +1103,7 @@ dependencies = [
 
 [[package]]
 name = "rlobkit-image"
-version = "0.8.16"
+version = "0.8.17"
 dependencies = [
  "bytes",
  "image",
@@ -1112,7 +1112,7 @@ dependencies = [
 
 [[package]]
 name = "rlobkit-location"
-version = "0.8.16"
+version = "0.8.17"
 dependencies = [
  "futures-lite",
  "jni 0.22.4",
