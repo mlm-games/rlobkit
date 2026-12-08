@@ -26,6 +26,15 @@ fn observer_slot() -> &'static Mutex<Option<Arc<dyn LocationObserver>>> {
     OBSERVER.get_or_init(|| Mutex::new(None))
 }
 
+static ONE_SHOT_OBSERVER: OnceLock<Mutex<Option<Arc<dyn LocationObserver>>>> = OnceLock::new();
+
+fn lock_one_shot_observer() -> std::sync::MutexGuard<'static, Option<Arc<dyn LocationObserver>>> {
+    ONE_SHOT_OBSERVER
+        .get_or_init(|| Mutex::new(None))
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn lock_observer() -> std::sync::MutexGuard<'static, Option<Arc<dyn LocationObserver>>> {
     observer_slot()
         .lock()
@@ -172,7 +181,21 @@ fn start_helper_updates() -> Result<(), LocationError> {
         let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
         env.call_static_method(
             helper_class,
-            jni_str!("startUpdates"),
+            jni_str!("startService"),
+            jni_sig!("(Landroid/content/Context;I)V"),
+            &[JValue::Object(&context), JValue::Int(1)],
+        )?;
+        Ok(())
+    })
+}
+
+fn start_one_shot() -> Result<(), LocationError> {
+    with_env(|env| {
+        let context = current_context(env)?;
+        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        env.call_static_method(
+            helper_class,
+            jni_str!("startOneShot"),
             jni_sig!("(Landroid/content/Context;)V"),
             &[JValue::Object(&context)],
         )?;
@@ -180,9 +203,30 @@ fn start_helper_updates() -> Result<(), LocationError> {
     })
 }
 
+fn stop_one_shot() {
+    let _ = with_env(|env| {
+        let context = current_context(env)?;
+        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        env.call_static_method(
+            helper_class,
+            jni_str!("stopOneShot"),
+            jni_sig!("(Landroid/content/Context;)V"),
+            &[JValue::Object(&context)],
+        )?;
+        Ok(())
+    });
+}
+
 fn stop_helper_updates() {
     let _ = with_env(|env| {
         let context = current_context(env)?;
+        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        env.call_static_method(
+            helper_class,
+            jni_str!("stopService"),
+            jni_sig!("(Landroid/content/Context;)V"),
+            &[JValue::Object(&context)],
+        )?;
         let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
         env.call_static_method(
             helper_class,
@@ -297,7 +341,11 @@ impl AndroidLocationSource {
             state: Mutex::new(None),
             ready: Condvar::new(),
         });
-        self.help_start(one_shot.clone())?;
+        *lock_one_shot_observer() = Some(one_shot.clone());
+        if let Err(error) = start_one_shot() {
+            *lock_one_shot_observer() = None;
+            return Err(error);
+        }
         let deadline = Instant::now() + Duration::from_secs(15);
         let result = {
             let mut state = one_shot
@@ -317,7 +365,8 @@ impl AndroidLocationSource {
             }
             state.take()
         };
-        self.stop_updates();
+        stop_one_shot();
+        *lock_one_shot_observer() = None;
         match result {
             Some(Ok(location)) => Ok(location),
             Some(Err(message)) => Err(LocationError::Unavailable(message)),
@@ -371,4 +420,32 @@ pub extern "system" fn Java_rust_rlobkit_LocationHelper_nativeOnError(
         }
         Ok(())
     });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_LocationHelper_nativeOnLocationOneShot(
+    _env: EnvUnowned<'_>,
+    _class: JClass<'_>,
+    latitude: jni::sys::jdouble,
+    longitude: jni::sys::jdouble,
+    accuracy: jni::sys::jfloat,
+    has_accuracy: jni::sys::jboolean,
+    altitude: jni::sys::jdouble,
+    has_altitude: jni::sys::jboolean,
+    speed: jni::sys::jfloat,
+    has_speed: jni::sys::jboolean,
+    bearing: jni::sys::jfloat,
+    has_bearing: jni::sys::jboolean,
+) {
+    let observer = lock_one_shot_observer().clone();
+    if let Some(observer) = observer {
+        observer.on_location(LocationData {
+            latitude,
+            longitude,
+            accuracy: has_accuracy.then_some(accuracy),
+            altitude: has_altitude.then_some(altitude),
+            speed: has_speed.then_some(speed),
+            bearing: has_bearing.then_some(bearing),
+        });
+    }
 }
