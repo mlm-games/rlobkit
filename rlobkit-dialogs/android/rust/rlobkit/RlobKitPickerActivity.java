@@ -24,6 +24,7 @@ public final class RlobKitPickerActivity extends Activity {
     private static final String EXTRA_OPEN_FD = "rust.rlobkit.extra.OPEN_FD";
     private static final String EXTRA_REQUEST_CAMERA_PERMISSION = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
     private static final String EXTRA_REQUEST_LOCATION_PERMISSION = "rust.rlobkit.extra.REQUEST_LOCATION_PERMISSION";
+    private static final String EXTRA_REQUEST_PERMISSION = "rust.rlobkit.extra.REQUEST_PERMISSION";
     private static final String EXTRA_REQUEST_DEVICE_CREDENTIAL = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
     private static final String EXTRA_CREDENTIAL_TITLE = "rust.rlobkit.extra.CREDENTIAL_TITLE";
     private static final String EXTRA_CREDENTIAL_SUBTITLE = "rust.rlobkit.extra.CREDENTIAL_SUBTITLE";
@@ -273,6 +274,20 @@ public final class RlobKitPickerActivity extends Activity {
                 return;
             }
             startActivityForResult(credentialIntent, requestCode);
+            return;
+        }
+
+        if (launcherIntent.hasExtra(EXTRA_REQUEST_PERMISSION)) {
+            if (requestCode < 0) {
+                finish();
+                return;
+            }
+            String permission = launcherIntent.getStringExtra(EXTRA_REQUEST_PERMISSION);
+            if (permission == null) {
+                finish();
+                return;
+            }
+            requestPermissions(new String[]{permission}, requestCode);
             return;
         }
 

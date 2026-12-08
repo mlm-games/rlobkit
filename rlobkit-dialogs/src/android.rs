@@ -26,9 +26,11 @@ const REQUEST_CREATE_DOCUMENT: i32 = 41004;
 const REQUEST_CAPTURE_PHOTO: i32 = 41005;
 const REQUEST_CAMERA_PERMISSION: i32 = 41006;
 const REQUEST_DEVICE_CREDENTIAL: i32 = 41008;
+const REQUEST_NOTIFICATION_PERMISSION: i32 = 41009;
 
 const EXTRA_REQUEST_CAMERA_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
 const EXTRA_REQUEST_DEVICE_CREDENTIAL: &str = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
+const EXTRA_REQUEST_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_PERMISSION";
 const EXTRA_CREDENTIAL_TITLE: &str = "rust.rlobkit.extra.CREDENTIAL_TITLE";
 const EXTRA_CREDENTIAL_SUBTITLE: &str = "rust.rlobkit.extra.CREDENTIAL_SUBTITLE";
 
@@ -1508,6 +1510,51 @@ pub fn request_device_credential_blocking(
         return Err(error);
     }
     let result = wait_for_result(REQUEST_DEVICE_CREDENTIAL)?;
+    Ok(result.result_code == RESULT_OK)
+}
+
+pub fn request_notification_permission_blocking() -> Result<bool, RlobKitError> {
+    begin_request(REQUEST_NOTIFICATION_PERMISSION)?;
+    let launch_result = with_android_env(|env| {
+        let context = current_context(env)?;
+        let dummy_action = JString::new(env, "")?;
+        let dummy_target = Intent::new(env, dummy_action)?;
+        let helper_intent = build_helper_launch_intent(
+            env,
+            &context,
+            &dummy_target,
+            REQUEST_NOTIFICATION_PERMISSION,
+        )?;
+        let key = JString::new(env, EXTRA_REQUEST_PERMISSION)?;
+        let permission = JString::new(env, "android.permission.POST_NOTIFICATIONS")?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+            &[
+                JValue::Object(&key.into()),
+                JValue::Object(&permission.into()),
+            ],
+        )?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+        )?;
+        env.call_method(
+            &context,
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&helper_intent)],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = launch_result {
+        cancel_request();
+        return Err(error);
+    }
+    let result = wait_for_result(REQUEST_NOTIFICATION_PERMISSION)?;
     Ok(result.result_code == RESULT_OK)
 }
 
