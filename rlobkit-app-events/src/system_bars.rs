@@ -160,6 +160,41 @@ pub fn set_bar_icons(icons: BarIcons) {
     apply_to_window();
 }
 
+static SCREEN_SECURITY: AtomicBool = AtomicBool::new(false);
+
+/// Whether screenshots, recording and the app-switcher preview are blocked.
+/// Defaults to `false`.
+pub fn screen_security() -> bool {
+    SCREEN_SECURITY.load(Ordering::Relaxed)
+}
+
+/// Block screenshots, screen recording and the app-switcher preview while
+/// enabled (`FLAG_SECURE` on the window). Applies right away on Android.
+pub fn set_screen_security(enabled: bool) {
+    SCREEN_SECURITY.store(enabled, Ordering::Relaxed);
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    post_screen_security(enabled);
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+fn post_screen_security(enabled: bool) {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        env.call_static_method(
+            jni_str!("rust/rlobkit/RlobKitMainActivity"),
+            jni_str!("setScreenSecurity"),
+            jni_sig!("(Z)V"),
+            &[JValue::Bool(enabled as _)],
+        )?;
+        env.exception_catch()?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::warn!("rlobkit_app_events::system_bars: setScreenSecurity failed: {error}");
+    }
+}
+
 /// Whether a window change needs to reach the Activity. Off Android, and without
 /// the `jni-bridge` feature, the state is only recorded.
 fn apply_to_window() {

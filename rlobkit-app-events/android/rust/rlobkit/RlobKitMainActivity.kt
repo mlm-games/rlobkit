@@ -740,6 +740,27 @@ class RlobKitMainActivity : NativeActivity() {
             }
         }
 
+        /**
+         * Blocks screenshots, screen recording and the app-switcher preview
+         * while enabled. Callable from any thread; a call before the
+         * Activity exists is a no-op.
+         */
+        @JvmStatic
+        fun setScreenSecurity(enabled: Boolean) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                try {
+                    if (enabled) {
+                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "setScreenSecurity failed", e)
+                }
+            }
+        }
+
         @Suppress("DEPRECATION")
         private fun deviceVibrator(activity: RlobKitMainActivity): Vibrator? =
             if (Build.VERSION.SDK_INT >= 31) {
