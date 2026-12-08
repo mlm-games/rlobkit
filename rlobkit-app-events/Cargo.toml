@@ -25,7 +25,10 @@ paranoid-android = { version = "0.2", default-features = false }
 
 [package.metadata.android.cargo_rapk]
 java_sources = "android"
-android_libs = ["org.unifiedpush.android:connector:3.3.5"]
+android_libs = [
+    "org.unifiedpush.android:connector:3.3.5",
+    "org.jetbrains.kotlin:kotlin-bom:2.2.10!platform",
+]
 
 [features]
 default = []
