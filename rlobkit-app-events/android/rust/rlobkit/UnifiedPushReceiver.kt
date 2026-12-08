@@ -1,0 +1,42 @@
+package rust.rlobkit
+
+import android.util.Log
+import org.unifiedpush.android.connector.FailedReason
+import org.unifiedpush.android.connector.PushService
+import org.unifiedpush.android.connector.data.PushEndpoint
+import org.unifiedpush.android.connector.data.PushMessage
+
+class UnifiedPushReceiver : PushService() {
+    override fun onMessage(message: PushMessage, instance: String) {
+        try {
+            nativeOnMessage(message.content)
+        } catch (t: Throwable) {
+            Log.w(TAG, "onMessage callback failed", t)
+        }
+    }
+
+    override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        try {
+            UnifiedPushBridge.saveEndpoint(applicationContext, endpoint.url)
+        } catch (t: Throwable) {
+            Log.w(TAG, "saving endpoint failed", t)
+        }
+        try {
+            nativeOnEndpoint(endpoint.url)
+        } catch (t: Throwable) {
+            Log.w(TAG, "onNewEndpoint callback failed", t)
+        }
+    }
+
+    override fun onRegistrationFailed(reason: FailedReason, instance: String) {
+        Log.w(TAG, "registration failed for $instance: $reason")
+    }
+
+    private external fun nativeOnMessage(message: ByteArray)
+
+    private external fun nativeOnEndpoint(endpoint: String)
+
+    companion object {
+        private const val TAG = "rlobkit-push"
+    }
+}

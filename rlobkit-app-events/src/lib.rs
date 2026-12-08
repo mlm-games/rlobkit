@@ -66,6 +66,7 @@ pub mod insets;
 pub mod intents;
 pub mod memory;
 pub mod notifications;
+pub mod push;
 pub mod system_bars;
 pub mod theme;
 pub mod vibrator;
