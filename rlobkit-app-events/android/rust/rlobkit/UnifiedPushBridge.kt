@@ -11,7 +11,16 @@ object UnifiedPushBridge {
     @JvmStatic
     fun distributors(ctx: Context): Array<String> = try {
         UnifiedPush.getDistributors(ctx)
-            .map { "${it.componentName.packageName}|${it.name}" }
+            .map { pkg ->
+                val label = try {
+                    ctx.packageManager.getApplicationLabel(
+                        ctx.packageManager.getApplicationInfo(pkg, 0)
+                    ).toString()
+                } catch (t: Throwable) {
+                    pkg
+                }
+                "$pkg|$label"
+            }
             .toTypedArray()
     } catch (t: Throwable) {
         emptyArray()
@@ -27,7 +36,7 @@ object UnifiedPushBridge {
     @JvmStatic
     fun selectDistributor(ctx: Context, pkg: String): Boolean = try {
         val target = UnifiedPush.getDistributors(ctx)
-            .firstOrNull { it.componentName.packageName == pkg }
+            .firstOrNull { it == pkg }
         if (target == null) {
             false
         } else {
