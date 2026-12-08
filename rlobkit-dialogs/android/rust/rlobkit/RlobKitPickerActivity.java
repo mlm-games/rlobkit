@@ -22,6 +22,7 @@ public final class RlobKitPickerActivity extends Activity {
     private static final String EXTRA_REQUEST_CODE = "rust.rlobkit.extra.REQUEST_CODE";
     private static final String EXTRA_OPEN_FD = "rust.rlobkit.extra.OPEN_FD";
     private static final String EXTRA_REQUEST_CAMERA_PERMISSION = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
+    private static final String EXTRA_REQUEST_LOCATION_PERMISSION = "rust.rlobkit.extra.REQUEST_LOCATION_PERMISSION";
     private static final String NATIVE_LIB_META_KEY = "android.app.lib_name";
     private static final int REQUEST_CREATE_DOCUMENT = 41004;
 
@@ -238,6 +239,18 @@ public final class RlobKitPickerActivity extends Activity {
                 return;
             }
             requestPermissions(new String[]{Manifest.permission.CAMERA}, requestCode);
+            return;
+        }
+
+        if (launcherIntent.getBooleanExtra(EXTRA_REQUEST_LOCATION_PERMISSION, false)) {
+            if (requestCode < 0) {
+                finish();
+                return;
+            }
+            requestPermissions(new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            }, requestCode);
             return;
         }
 

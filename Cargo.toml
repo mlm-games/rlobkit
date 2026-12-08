@@ -4,6 +4,7 @@ members = [
     "rlobkit-dialogs",
     "rlobkit-image",
     "rlobkit-app-events",
+    "rlobkit-location",
 ]
 resolver = "3"
 
@@ -22,6 +23,7 @@ rlobkit-core = { path = "rlobkit-core", version = "0.8.10" }
 rlobkit-dialogs = { path = "rlobkit-dialogs", version = "0.8.10" }
 rlobkit-image = { path = "rlobkit-image", version = "0.8.10" }
 rlobkit-app-events = { path = "rlobkit-app-events", version = "0.8.10" }
+rlobkit-location = { path = "rlobkit-location", version = "0.8.10" }
 
 # [patch.crates-io]
 # rlobkit-core = { path = "../rlobkit/rlobkit-core" }
