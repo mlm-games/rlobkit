@@ -28,6 +28,7 @@ java_sources = "android"
 android_libs = [
     "org.unifiedpush.android:connector:3.3.5",
     "org.jetbrains.kotlin:kotlin-bom:2.2.10!platform",
+    "androidx.core:core-splashscreen:1.0.1",
 ]
 
 [features]

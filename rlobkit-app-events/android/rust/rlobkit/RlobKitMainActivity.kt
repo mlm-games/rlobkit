@@ -30,6 +30,7 @@ import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
+import androidx.core.splashscreen.SplashScreenCompat
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -65,6 +66,12 @@ class RlobKitMainActivity : NativeActivity() {
     private var imeAnimationProgress = 0f
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        try {
+            SplashScreenCompat.installSplashScreen(this)
+                .setKeepOnScreenCondition { splashKeepOnScreen }
+        } catch (t: Throwable) {
+            Log.w(TAG, "splash screen install failed", t)
+        }
         super.onCreate(savedInstanceState)
         current = WeakReference(this)
         RlobKitIntentBridge.capture(intent, contentResolver, filesDir)
@@ -637,6 +644,20 @@ class RlobKitMainActivity : NativeActivity() {
 
         @Volatile
         private var current: WeakReference<RlobKitMainActivity>? = null
+
+        /**
+         * Whether the splash screen must stay up. Starts true; the native
+         * side clears it after the first presented frame, or when the app
+         * signals it is ready. Mirrors
+         * rlobkit_app_events::splash::set_keep_on_screen.
+         */
+        @Volatile
+        private var splashKeepOnScreen = true
+
+        @JvmStatic
+        fun setSplashKeepOnScreen(keep: Boolean) {
+            splashKeepOnScreen = keep
+        }
 
         /**
          * Whether the native side would handle back. Kept here as well as on
