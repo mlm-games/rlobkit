@@ -30,7 +30,7 @@ import android.window.BackEvent
 import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import androidx.core.splashscreen.SplashScreen
+
 import java.io.File
 import java.lang.ref.WeakReference
 
@@ -67,8 +67,7 @@ class RlobKitMainActivity : NativeActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         try {
-            SplashScreen.installSplashScreen(this)
-                .setKeepOnScreenCondition { splashKeepOnScreen }
+            SplashInstaller.install(this) { splashKeepOnScreen }
         } catch (t: Throwable) {
             Log.w(TAG, "splash screen install failed", t)
         }
