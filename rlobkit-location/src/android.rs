@@ -49,6 +49,26 @@ fn current_context<'a>(env: &mut Env<'a>) -> Result<JObject<'a>, JniError> {
     env.new_local_ref(android_context())
 }
 
+fn location_helper_class<'a>(env: &mut Env<'a>) -> Result<JClass<'a>, JniError> {
+    let context = current_context(env)?;
+    let loader = env
+        .call_method(
+            &context,
+            jni_str!("getClassLoader"),
+            jni_sig!("()Ljava/lang/ClassLoader;"),
+            &[],
+        )?
+        .l()?;
+    let name = JString::new(env, "rust.rlobkit.LocationHelper")?;
+    let class = env.call_method(
+        &loader,
+        jni_str!("loadClass"),
+        jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+        &[JValue::Object(&name.into())],
+    )?;
+    JClass::cast_local(env, class.l()?)
+}
+
 fn check_permission(env: &mut Env<'_>, permission: &str) -> Result<bool, JniError> {
     let context = current_context(env)?;
     let permission = JString::new(env, permission)?;
@@ -145,7 +165,7 @@ fn request_permission_impl() -> Result<bool, LocationError> {
 fn last_known() -> Result<Option<LocationData>, LocationError> {
     with_env(|env| {
         let context = current_context(env)?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         let result = env
             .call_static_method(
                 helper_class,
@@ -178,7 +198,7 @@ fn last_known() -> Result<Option<LocationData>, LocationError> {
 fn start_helper_updates() -> Result<(), LocationError> {
     with_env(|env| {
         let context = current_context(env)?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         env.call_static_method(
             helper_class,
             jni_str!("startService"),
@@ -192,7 +212,7 @@ fn start_helper_updates() -> Result<(), LocationError> {
 fn start_one_shot() -> Result<(), LocationError> {
     with_env(|env| {
         let context = current_context(env)?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         env.call_static_method(
             helper_class,
             jni_str!("startOneShot"),
@@ -206,7 +226,7 @@ fn start_one_shot() -> Result<(), LocationError> {
 fn stop_one_shot() {
     let _ = with_env(|env| {
         let context = current_context(env)?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         env.call_static_method(
             helper_class,
             jni_str!("stopOneShot"),
@@ -220,14 +240,14 @@ fn stop_one_shot() {
 fn stop_helper_updates() {
     let _ = with_env(|env| {
         let context = current_context(env)?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         env.call_static_method(
             helper_class,
             jni_str!("stopService"),
             jni_sig!("(Landroid/content/Context;)V"),
             &[JValue::Object(&context)],
         )?;
-        let helper_class = env.find_class(jni_str!("rust/rlobkit/LocationHelper"))?;
+        let helper_class = location_helper_class(env)?;
         env.call_static_method(
             helper_class,
             jni_str!("stopUpdates"),
