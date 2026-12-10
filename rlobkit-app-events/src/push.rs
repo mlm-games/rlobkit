@@ -12,11 +12,15 @@ pub struct Distributor {
 }
 
 static MESSAGE_SUBSCRIBER: Subscriber<()> = Subscriber::new();
+static MESSAGE_PAYLOAD_CALLBACK: Mutex<Option<Arc<dyn Fn(String) + Send + Sync>>> =
+    Mutex::new(None);
 static ENDPOINT: Mutex<Option<String>> = Mutex::new(None);
 static ENDPOINT_CALLBACK: Mutex<Option<Arc<dyn Fn(String) + Send + Sync>>> = Mutex::new(None);
 
 fn lock_endpoint() -> std::sync::MutexGuard<'static, Option<String>> {
-    ENDPOINT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    ENDPOINT
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn set_endpoint(endpoint: String) {
@@ -34,6 +38,15 @@ fn set_endpoint(endpoint: String) {
 /// runs on the JNI delivery thread; forward it to the app's own event loop.
 pub fn set_on_push_message(callback: impl Fn() + Send + Sync + 'static) {
     MESSAGE_SUBSCRIBER.set(move |_| callback());
+}
+
+/// Register the callback invoked with the raw push message payload when a
+/// push message arrives. Like [`set_on_push_message`], this runs on the JNI
+/// delivery thread; forward it to the app's own event loop.
+pub fn set_on_push_payload_message(callback: impl Fn(String) + Send + Sync + 'static) {
+    *MESSAGE_PAYLOAD_CALLBACK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(callback));
 }
 
 /// Register the callback invoked whenever the distributor assigns (or
@@ -223,10 +236,25 @@ fn bridge_endpoint() -> Option<String> {
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_rust_rlobkit_UnifiedPushReceiver_nativeOnMessage(
-    _env: jni::EnvUnowned,
+    mut env: jni::EnvUnowned,
     _this: jni::sys::jobject,
-    _message: jni::sys::jbyteArray,
+    message: jni::sys::jbyteArray,
 ) {
+    use jni::objects::JByteArray;
+    let payload = env
+        .with_env(|env| {
+            let array = unsafe { JByteArray::from_raw(env, message) };
+            let bytes = env.convert_byte_array(&array)?;
+            Ok::<String, jni::errors::Error>(String::from_utf8_lossy(&bytes).into_owned())
+        })
+        .unwrap_or_default();
+    let callback = MESSAGE_PAYLOAD_CALLBACK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    if let Some(callback) = callback {
+        callback(payload);
+    }
     MESSAGE_SUBSCRIBER.notify(());
 }
 
