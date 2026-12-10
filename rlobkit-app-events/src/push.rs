@@ -241,20 +241,21 @@ pub extern "system" fn Java_rust_rlobkit_UnifiedPushReceiver_nativeOnMessage(
     message: jni::sys::jbyteArray,
 ) {
     use jni::objects::JByteArray;
-    let payload = env
-        .with_env(|env| {
+    let _ = env.with_env(|env| {
+        if !message.is_null() {
             let array = unsafe { JByteArray::from_raw(env, message) };
             let bytes = env.convert_byte_array(&array)?;
-            Ok::<String, jni::errors::Error>(String::from_utf8_lossy(&bytes).into_owned())
-        })
-        .unwrap_or_default();
-    let callback = MESSAGE_PAYLOAD_CALLBACK
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .clone();
-    if let Some(callback) = callback {
-        callback(payload);
-    }
+            let payload = String::from_utf8_lossy(&bytes).into_owned();
+            let callback = MESSAGE_PAYLOAD_CALLBACK
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            if let Some(callback) = callback {
+                callback(payload);
+            }
+        }
+        Ok::<(), jni::errors::Error>(())
+    });
     MESSAGE_SUBSCRIBER.notify(());
 }
 
