@@ -270,7 +270,6 @@ class RlobKitMainActivity : NativeActivity() {
                 } else {
                     0f
                 }
-                Log.i("IMEINSETS", "bars.bottom=${bars.bottom} ime.bottom=${ime.bottom} imeVis=${visibility(insets, WindowInsets.Type.ime())}")
                 try {
                     nativeOnWindowInsets(
                         bars.top.toFloat(), bars.bottom.toFloat(),
