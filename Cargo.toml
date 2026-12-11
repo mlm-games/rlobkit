@@ -9,7 +9,7 @@ members = [
 resolver = "3"
 
 [workspace.package]
-version = "0.8.29"
+version = "0.8.30"
 edition = "2024"
 authors = ["mlm-games"]
 license = "MIT"
@@ -19,11 +19,11 @@ homepage = "https://github.com/mlm-games/rlobkit"
 rust-version = "1.85"
 
 [workspace.dependencies]
-rlobkit-core = { path = "rlobkit-core", version = "0.8.29" }
-rlobkit-dialogs = { path = "rlobkit-dialogs", version = "0.8.29" }
-rlobkit-image = { path = "rlobkit-image", version = "0.8.29" }
-rlobkit-app-events = { path = "rlobkit-app-events", version = "0.8.29" }
-rlobkit-location = { path = "rlobkit-location", version = "0.8.29" }
+rlobkit-core = { path = "rlobkit-core", version = "0.8.30" }
+rlobkit-dialogs = { path = "rlobkit-dialogs", version = "0.8.30" }
+rlobkit-image = { path = "rlobkit-image", version = "0.8.30" }
+rlobkit-app-events = { path = "rlobkit-app-events", version = "0.8.30" }
+rlobkit-location = { path = "rlobkit-location", version = "0.8.30" }
 
 # [patch.crates-io]
 # rlobkit-core = { path = "../rlobkit/rlobkit-core" }
