@@ -1136,6 +1136,7 @@ dependencies = [
 name = "rlobkit-location"
 version = "0.8.31"
 dependencies = [
+ "dispatch2",
  "futures-lite",
  "jni 0.22.4",
  "jni-min-helper",
