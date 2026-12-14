@@ -44,10 +44,28 @@ pub fn post_room_conversation(
     number: i32,
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
-    post_conversation_impl(title, sender, body, room_id, deep_link, bubble_class, vibrate, number);
+    post_conversation_impl(
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+    );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
-        let _ = (title, sender, body, room_id, deep_link, bubble_class, vibrate, number);
+        let _ = (
+            title,
+            sender,
+            body,
+            room_id,
+            deep_link,
+            bubble_class,
+            vibrate,
+            number,
+        );
     }
 }
 
@@ -59,6 +77,32 @@ pub fn cancel_room_keep_bubbled(room_id: &str) {
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
         let _ = room_id;
+    }
+}
+
+/// Whether the launcher supports pinned home-screen shortcuts.
+pub fn can_pin_shortcut() -> bool {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    {
+        can_pin_shortcut_impl()
+    }
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        false
+    }
+}
+
+/// Ask the launcher to pin a home-screen shortcut opening `deep_link` in
+/// `activity_class`. Returns false when unsupported or rejected.
+pub fn pin_shortcut(room_id: &str, label: &str, deep_link: &str, activity_class: &str) -> bool {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    {
+        pin_shortcut_impl(room_id, label, deep_link, activity_class)
+    }
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (room_id, label, deep_link, activity_class);
+        false
     }
 }
 
@@ -200,6 +244,54 @@ fn cancel_conversation_impl(room_id: &str, keep_bubbled: bool) {
     if let Err(error) = result {
         log::warn!("rlobkit_app_events::notifications: cancel conversation failed: {error}");
     }
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+fn can_pin_shortcut_impl() -> bool {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        let context = env.new_local_ref(jni_min_helper::android_context())?;
+        let value = env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("canPinShortcut"),
+            jni_sig!("(Landroid/content/Context;)Z"),
+            &[JValue::Object(&context)],
+        )?;
+        env.exception_catch()?;
+        Ok(value.z()?)
+    });
+    result.unwrap_or(false)
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+fn pin_shortcut_impl(room_id: &str, label: &str, deep_link: &str, activity_class: &str) -> bool {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        let context = env.new_local_ref(jni_min_helper::android_context())?;
+        let room_id = env.new_string(room_id)?;
+        let label = env.new_string(label)?;
+        let deep_link = env.new_string(deep_link)?;
+        let activity_class = env.new_string(activity_class)?;
+        let value = env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("pinShortcut"),
+            jni_sig!(
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"
+            ),
+            &[
+                JValue::Object(&context),
+                JValue::Object(&room_id.into()),
+                JValue::Object(&label.into()),
+                JValue::Object(&deep_link.into()),
+                JValue::Object(&activity_class.into()),
+            ],
+        )?;
+        env.exception_catch()?;
+        Ok(value.z()?)
+    });
+    result.unwrap_or(false)
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]

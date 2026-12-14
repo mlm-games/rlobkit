@@ -63,6 +63,41 @@ object NotificationHelper {
     }
 
     @JvmStatic
+    fun canPinShortcut(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+        val mgr = ctx.getSystemService(ShortcutManager::class.java) ?: return false
+        return mgr.isRequestPinShortcutSupported
+    }
+
+    @JvmStatic
+    fun pinShortcut(
+        ctx: Context,
+        roomId: String,
+        label: String,
+        deepLink: String,
+        activityClassName: String,
+    ): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val mgr = ctx.getSystemService(ShortcutManager::class.java) ?: return false
+            if (!mgr.isRequestPinShortcutSupported) return false
+            val cls = Class.forName(activityClassName)
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink), ctx, cls).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            }
+            val shortcut = ShortcutInfo.Builder(ctx, "room_home_$roomId")
+                .setShortLabel(label.take(32))
+                .setLongLabel(label)
+                .setIcon(Icon.createWithResource(ctx, smallIcon(ctx)))
+                .setIntent(intent)
+                .build()
+            mgr.requestPinShortcut(shortcut, null)
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    @JvmStatic
     fun canBubble(ctx: Context): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
         val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
