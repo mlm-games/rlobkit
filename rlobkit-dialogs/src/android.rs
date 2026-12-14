@@ -28,6 +28,7 @@ const REQUEST_CAMERA_PERMISSION: i32 = 41006;
 const REQUEST_DEVICE_CREDENTIAL: i32 = 41008;
 const REQUEST_NOTIFICATION_PERMISSION: i32 = 41009;
 const REQUEST_RECORD_AUDIO_PERMISSION: i32 = 41010;
+const REQUEST_LOCAL_NETWORK_PERMISSION: i32 = 41011;
 
 const EXTRA_REQUEST_CAMERA_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
 const EXTRA_REQUEST_DEVICE_CREDENTIAL: &str = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
@@ -1307,10 +1308,7 @@ fn capture_values<'a>(
                 &values,
                 jni_str!("put"),
                 jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
-                &[
-                    JValue::Object(&jkey.into()),
-                    JValue::Object(&jvalue.into()),
-                ],
+                &[JValue::Object(&jkey.into()), JValue::Object(&jvalue.into())],
             )?;
         }
     }
@@ -1361,7 +1359,12 @@ fn create_pending_capture_image(env: &mut Env<'_>) -> Result<(String, String), J
         )?
         .l()?;
     let text_obj = env
-        .call_method(&uri, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?
+        .call_method(
+            &uri,
+            jni_str!("toString"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
         .l()?;
     let text = JString::cast_local(env, text_obj)?;
     let uri_string = text.try_to_string(env)?;
@@ -1457,12 +1460,8 @@ pub fn request_device_credential_blocking(
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
         let dummy_target = Intent::new(env, dummy_action)?;
-        let helper_intent = build_helper_launch_intent(
-            env,
-            &context,
-            &dummy_target,
-            REQUEST_DEVICE_CREDENTIAL,
-        )?;
+        let helper_intent =
+            build_helper_launch_intent(env, &context, &dummy_target, REQUEST_DEVICE_CREDENTIAL)?;
         let key = JString::new(env, EXTRA_REQUEST_DEVICE_CREDENTIAL)?;
         let _ = env.call_method(
             &helper_intent,
@@ -1624,8 +1623,38 @@ pub fn request_notification_permission_blocking() -> Result<bool, RlobKitError> 
     Ok(result.result_code == RESULT_OK)
 }
 
-fn request_camera_permission() -> Result<bool, RlobKitError> {
-    begin_request(REQUEST_CAMERA_PERMISSION)?;
+pub fn has_local_network_permission() -> bool {
+    with_android_env(|env| {
+        let sdk = env
+            .get_static_field(
+                jni_str!("android/os/Build$VERSION"),
+                jni_str!("SDK_INT"),
+                jni_sig!("I"),
+            )?
+            .i()?;
+        if sdk < 37 {
+            return Ok(true);
+        }
+        let context = current_context(env)?;
+        let permission = JString::new(env, "android.permission.ACCESS_LOCAL_NETWORK")?;
+        let granted = env
+            .call_method(
+                &context,
+                jni_str!("checkSelfPermission"),
+                jni_sig!("(Ljava/lang/String;)I"),
+                &[JValue::Object(&permission)],
+            )?
+            .i()?;
+        Ok(granted == 0)
+    })
+    .unwrap_or(true)
+}
+
+pub fn request_local_network_permission_blocking() -> Result<bool, RlobKitError> {
+    if has_local_network_permission() {
+        return Ok(true);
+    }
+    begin_request(REQUEST_LOCAL_NETWORK_PERMISSION)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
@@ -1634,8 +1663,49 @@ fn request_camera_permission() -> Result<bool, RlobKitError> {
             env,
             &context,
             &dummy_target,
-            REQUEST_CAMERA_PERMISSION,
+            REQUEST_LOCAL_NETWORK_PERMISSION,
         )?;
+        let key = JString::new(env, EXTRA_REQUEST_PERMISSION)?;
+        let permission = JString::new(env, "android.permission.ACCESS_LOCAL_NETWORK")?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("putExtra"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;"),
+            &[
+                JValue::Object(&key.into()),
+                JValue::Object(&permission.into()),
+            ],
+        )?;
+        let _ = env.call_method(
+            &helper_intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(FLAG_ACTIVITY_NEW_TASK)],
+        )?;
+        env.call_method(
+            &context,
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&helper_intent)],
+        )?;
+        Ok(())
+    });
+    if let Err(error) = launch_result {
+        cancel_request();
+        return Err(error);
+    }
+    let result = wait_for_result(REQUEST_LOCAL_NETWORK_PERMISSION)?;
+    Ok(result.result_code == RESULT_OK && has_local_network_permission())
+}
+
+fn request_camera_permission() -> Result<bool, RlobKitError> {
+    begin_request(REQUEST_CAMERA_PERMISSION)?;
+    let launch_result = with_android_env(|env| {
+        let context = current_context(env)?;
+        let dummy_action = JString::new(env, "")?;
+        let dummy_target = Intent::new(env, dummy_action)?;
+        let helper_intent =
+            build_helper_launch_intent(env, &context, &dummy_target, REQUEST_CAMERA_PERMISSION)?;
         let key = JString::new(env, EXTRA_REQUEST_CAMERA_PERMISSION)?;
         let _ = env.call_method(
             &helper_intent,
@@ -1762,21 +1832,26 @@ fn resolve_saf_tree_to_path(uri_str: &str) -> Option<PathBuf> {
     if let Some(rest) = decoded.strip_prefix("primary:") {
         let external = with_android_env(|env| -> Result<String, JniError> {
             let cls = env.find_class(jni_str!("android/os/Environment"))?;
-            let path_obj = env.call_static_method(
-                cls,
-                jni_str!("getExternalStorageDirectory"),
-                jni_sig!("()Ljava/io/File;"),
-                &[],
-            )?.l()?;
-            let jpath = env.call_method(
-                &path_obj,
-                jni_str!("getAbsolutePath"),
-                jni_sig!("()Ljava/lang/String;"),
-                &[],
-            )?.l()?;
+            let path_obj = env
+                .call_static_method(
+                    cls,
+                    jni_str!("getExternalStorageDirectory"),
+                    jni_sig!("()Ljava/io/File;"),
+                    &[],
+                )?
+                .l()?;
+            let jpath = env
+                .call_method(
+                    &path_obj,
+                    jni_str!("getAbsolutePath"),
+                    jni_sig!("()Ljava/lang/String;"),
+                    &[],
+                )?
+                .l()?;
             let jstr = JString::cast_local(env, jpath)?;
             Ok(jstr.mutf8_chars(env)?.to_string())
-        }).ok()?;
+        })
+        .ok()?;
         return Some(PathBuf::from(external).join(rest));
     }
     None
@@ -1898,7 +1973,9 @@ pub fn init_shared_pending_state() {
         log::info!("rlobkit-dialogs: init_shared_pending_state ptr={val}");
         // SAFETY: called once from the main thread during init, before any
         // picker interaction.
-        unsafe { std::env::set_var(PENDING_STATE_ENV_KEY, &val); }
+        unsafe {
+            std::env::set_var(PENDING_STATE_ENV_KEY, &val);
+        }
     });
 }
 
@@ -2055,8 +2132,7 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitPickerActivity_nativeOnActivityR
     data: JObject<'_>,
 ) {
     let _ = env.with_env(|env| -> jni::errors::Result<()> {
-        on_activity_result_from_intent(env, request_code, result_code, data).map_err(|_error| {
-            JniError::JavaException
-        })
+        on_activity_result_from_intent(env, request_code, result_code, data)
+            .map_err(|_error| JniError::JavaException)
     });
 }

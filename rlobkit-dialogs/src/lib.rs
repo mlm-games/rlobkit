@@ -16,9 +16,10 @@ mod android;
 
 #[cfg(target_os = "android")]
 pub use android::{
-    has_record_audio_permission, helper_activity_available_for_host, init_shared_pending_state,
-    init_with_context, is_device_secure, on_activity_result, on_activity_result_from_intent,
-    request_device_credential_blocking, request_notification_permission_blocking,
+    has_local_network_permission, has_record_audio_permission, helper_activity_available_for_host,
+    init_shared_pending_state, init_with_context, is_device_secure, on_activity_result,
+    on_activity_result_from_intent, request_device_credential_blocking,
+    request_local_network_permission_blocking, request_notification_permission_blocking,
     request_record_audio_permission_blocking, take_writable_fd_for_uri,
 };
 

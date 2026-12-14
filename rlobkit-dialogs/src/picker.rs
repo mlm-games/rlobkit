@@ -29,8 +29,12 @@ pub struct OpenDirectoryOptions {
 
 trait PlatformBackend {
     async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError>;
-    async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError>;
-    async fn open_directory_picker(opts: OpenDirectoryOptions) -> Result<Option<PlatformDirectory>, RlobKitError>;
+    async fn open_file_picker(
+        opts: OpenFileOptions,
+    ) -> Result<Option<Vec<PlatformFile>>, RlobKitError>;
+    async fn open_directory_picker(
+        opts: OpenDirectoryOptions,
+    ) -> Result<Option<PlatformDirectory>, RlobKitError>;
     async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFile>, RlobKitError>;
     fn write_file_from_path(target: &PlatformFile, source: &Path) -> Result<(), RlobKitError>;
     fn read_file_to_path(source: &PlatformFile, dest: &Path) -> Result<(), RlobKitError>;
@@ -45,11 +49,15 @@ impl PlatformBackend for Backend {
         crate::desktop::capture_photo().await
     }
 
-    async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
+    async fn open_file_picker(
+        opts: OpenFileOptions,
+    ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::desktop::open_file_picker(opts).await
     }
 
-    async fn open_directory_picker(opts: OpenDirectoryOptions) -> Result<Option<PlatformDirectory>, RlobKitError> {
+    async fn open_directory_picker(
+        opts: OpenDirectoryOptions,
+    ) -> Result<Option<PlatformDirectory>, RlobKitError> {
         crate::desktop::open_directory_picker(opts).await
     }
 
@@ -75,12 +83,18 @@ impl PlatformBackend for Backend {
         crate::wasm::capture_photo().await
     }
 
-    async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
+    async fn open_file_picker(
+        opts: OpenFileOptions,
+    ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::wasm::open_file_picker(opts).await
     }
 
-    async fn open_directory_picker(_opts: OpenDirectoryOptions) -> Result<Option<PlatformDirectory>, RlobKitError> {
-        Err(RlobKitError::UnsupportedOperation("Directory picker not supported on WASM".into()))
+    async fn open_directory_picker(
+        _opts: OpenDirectoryOptions,
+    ) -> Result<Option<PlatformDirectory>, RlobKitError> {
+        Err(RlobKitError::UnsupportedOperation(
+            "Directory picker not supported on WASM".into(),
+        ))
     }
 
     async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFile>, RlobKitError> {
@@ -88,11 +102,15 @@ impl PlatformBackend for Backend {
     }
 
     fn write_file_from_path(_target: &PlatformFile, _source: &Path) -> Result<(), RlobKitError> {
-        Err(RlobKitError::UnsupportedOperation("Filesystem copy is not supported on WASM".into()))
+        Err(RlobKitError::UnsupportedOperation(
+            "Filesystem copy is not supported on WASM".into(),
+        ))
     }
 
     fn read_file_to_path(_source: &PlatformFile, _dest: &Path) -> Result<(), RlobKitError> {
-        Err(RlobKitError::UnsupportedOperation("Filesystem copy is not supported on WASM".into()))
+        Err(RlobKitError::UnsupportedOperation(
+            "Filesystem copy is not supported on WASM".into(),
+        ))
     }
 }
 
@@ -105,11 +123,15 @@ impl PlatformBackend for Backend {
         crate::android::capture_photo().await
     }
 
-    async fn open_file_picker(opts: OpenFileOptions) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
+    async fn open_file_picker(
+        opts: OpenFileOptions,
+    ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
         crate::android::open_file_picker(opts).await
     }
 
-    async fn open_directory_picker(opts: OpenDirectoryOptions) -> Result<Option<PlatformDirectory>, RlobKitError> {
+    async fn open_directory_picker(
+        opts: OpenDirectoryOptions,
+    ) -> Result<Option<PlatformDirectory>, RlobKitError> {
         crate::android::open_directory_picker(opts).await
     }
 

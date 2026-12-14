@@ -47,7 +47,9 @@ pub async fn open_file_picker(
                 let mut result = Vec::new();
                 let limit = limit.map(NonZeroUsize::get);
                 for f in files {
-                    if let Some(l) = limit && result.len() >= l {
+                    if let Some(l) = limit
+                        && result.len() >= l
+                    {
                         break;
                     }
                     let path = f.path().to_path_buf();
