@@ -114,9 +114,9 @@ object NotificationHelper {
                     val shortcut = ShortcutInfo.Builder(ctx, shortcutId)
                         .setShortLabel(title)
                         .setIcon(Icon.createWithResource(ctx, smallRes))
-                        .setPersons(sender)
+                        .setPersons(arrayOf(sender))
+                        .setCategories(setOf(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION))
                         .setLongLived(true)
-                        .setIsConversation()
                         .setIntent(intent)
                         .build()
                     val scMgr = ctx.getSystemService(ShortcutManager::class.java)
@@ -200,12 +200,14 @@ object NotificationHelper {
             val meta = notif.bubbleMetadata
             val flagged = (notif.flags and Notification.FLAG_BUBBLE) != 0
             val suppressed = meta?.isNotificationSuppressed == true
-            if (meta == null || meta.intent == null || meta.icon == null || (!flagged && !suppressed)) {
+            val bubbleIntent = meta?.intent
+            val bubbleIcon = meta?.icon
+            if (meta == null || bubbleIntent == null || bubbleIcon == null || (!flagged && !suppressed)) {
                 mgr.cancel(tag, NOTIFICATION_ID)
                 return
             }
             if (suppressed) return
-            val bubble = Notification.BubbleMetadata.Builder(meta.intent, meta.icon)
+            val bubble = Notification.BubbleMetadata.Builder(bubbleIntent, bubbleIcon)
                 .setSuppressNotification(true)
             if (meta.desiredHeightResId != 0) {
                 bubble.setDesiredHeightResId(meta.desiredHeightResId)
