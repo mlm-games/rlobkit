@@ -4,8 +4,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 
@@ -55,6 +59,175 @@ object NotificationHelper {
             true
         } catch (t: Throwable) {
             false
+        }
+    }
+
+    @JvmStatic
+    fun canBubble(ctx: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return false
+        val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            mgr.bubblePreference != NotificationManager.BUBBLE_PREFERENCE_NONE
+        } else {
+            @Suppress("DEPRECATION") mgr.areBubblesAllowed()
+        }
+    }
+
+    @JvmStatic
+    fun postConversation(
+        ctx: Context,
+        tag: String,
+        title: String,
+        senderName: String,
+        body: String,
+        deepLink: String,
+        bubbleClassName: String,
+        vibrate: Boolean,
+        number: Int,
+    ): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                return post(ctx, tag, title, body, deepLink, vibrate, number)
+            }
+            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
+            if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
+                mgr.createNotificationChannel(
+                    NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
+                )
+            }
+            val smallRes = smallIcon(ctx)
+            val sender = Person.Builder()
+                .setName(senderName)
+                .setIcon(Icon.createWithResource(ctx, smallRes))
+                .setImportant(true)
+                .build()
+            val self = Person.Builder().setName(title).build()
+
+            val shortcutId = "conv_$tag"
+            var shortcutReady = false
+            if (deepLink.isNotEmpty()) {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                        setPackage(ctx.packageName)
+                    }
+                    val shortcut = ShortcutInfo.Builder(ctx, shortcutId)
+                        .setShortLabel(title)
+                        .setIcon(Icon.createWithResource(ctx, smallRes))
+                        .setPersons(sender)
+                        .setLongLived(true)
+                        .setIsConversation()
+                        .setIntent(intent)
+                        .build()
+                    val scMgr = ctx.getSystemService(ShortcutManager::class.java)
+                    if (scMgr != null) {
+                        scMgr.pushDynamicShortcut(shortcut)
+                        shortcutReady = true
+                    }
+                } catch (t: Throwable) {
+                    shortcutReady = false
+                }
+            }
+
+            val style = Notification.MessagingStyle(self)
+                .setConversationTitle(title)
+                .setGroupConversation(true)
+                .addMessage(body, System.currentTimeMillis(), sender)
+
+            val builder = Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(smallRes)
+                .setStyle(style)
+                .setCategory(Notification.CATEGORY_MESSAGE)
+                .setAutoCancel(true)
+            if (number > 0) builder.setNumber(number)
+            if (vibrate) builder.setVibrate(longArrayOf(0, 250, 250, 250))
+            if (shortcutReady) builder.setShortcutId(shortcutId)
+            if (deepLink.isNotEmpty()) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                builder.setContentIntent(
+                    PendingIntent.getActivity(ctx, tag.hashCode(), intent, flags)
+                )
+            }
+            if (bubbleClassName.isNotEmpty() && canBubble(ctx)) {
+                try {
+                    val cls = Class.forName(bubbleClassName)
+                    val bubbleIntent = Intent(ctx, cls).setAction(Intent.ACTION_VIEW)
+                    if (deepLink.isNotEmpty()) bubbleIntent.data = Uri.parse(deepLink)
+                    bubbleIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    val pending = PendingIntent.getActivity(
+                        ctx,
+                        tag.hashCode(),
+                        bubbleIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                    )
+                    val meta = Notification.BubbleMetadata.Builder(
+                        pending,
+                        Icon.createWithResource(ctx, smallRes),
+                    )
+                        .setDesiredHeight((ctx.resources.displayMetrics.density * 480).toInt())
+                        .setSuppressNotification(false)
+                        .build()
+                    builder.setBubbleMetadata(meta)
+                } catch (t: Throwable) {
+                }
+            }
+            mgr.notify(tag, NOTIFICATION_ID, builder.build())
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    @JvmStatic
+    fun cancelConversation(ctx: Context, tag: String, keepBubbled: Boolean) {
+        try {
+            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
+            val active = mgr.activeNotifications.firstOrNull {
+                it.tag == tag && it.id == NOTIFICATION_ID
+            }
+            if (active == null) {
+                mgr.cancel(tag, NOTIFICATION_ID)
+                return
+            }
+            if (!keepBubbled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+                mgr.cancel(tag, NOTIFICATION_ID)
+                return
+            }
+            val notif = active.notification
+            val meta = notif.bubbleMetadata
+            val flagged = (notif.flags and Notification.FLAG_BUBBLE) != 0
+            val suppressed = meta?.isNotificationSuppressed == true
+            if (meta == null || meta.intent == null || meta.icon == null || (!flagged && !suppressed)) {
+                mgr.cancel(tag, NOTIFICATION_ID)
+                return
+            }
+            if (suppressed) return
+            val bubble = Notification.BubbleMetadata.Builder(meta.intent, meta.icon)
+                .setSuppressNotification(true)
+            if (meta.desiredHeightResId != 0) {
+                bubble.setDesiredHeightResId(meta.desiredHeightResId)
+            } else if (meta.desiredHeight > 0) {
+                bubble.setDesiredHeight(meta.desiredHeight)
+            }
+            meta.deleteIntent?.let { bubble.setDeleteIntent(it) }
+            if (meta.autoExpandBubble) bubble.setAutoExpandBubble(true)
+            val updated = try {
+                Notification.Builder.recoverBuilder(ctx, notif)
+                    .setBubbleMetadata(bubble.build())
+                    .setOnlyAlertOnce(true)
+                    .build()
+            } catch (t: Throwable) {
+                null
+            }
+            if (updated != null) {
+                mgr.notify(tag, NOTIFICATION_ID, updated)
+            } else {
+                mgr.cancel(tag, NOTIFICATION_ID)
+            }
+        } catch (t: Throwable) {
         }
     }
 
