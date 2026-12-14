@@ -458,7 +458,7 @@ class RlobKitMainActivity : NativeActivity() {
         settleBackHandling()
     }
 
-    private fun shareOrOpenFile(path: String, mime: String, open: Boolean) {
+    private fun shareOrOpenFile(path: String, mime: String, open: Boolean, subject: String? = null) {
         val uri = insertIntoMediaStore(File(path), mime) ?: return
         val type = mime.ifBlank { "application/octet-stream" }
         val intent = if (open) {
@@ -467,6 +467,7 @@ class RlobKitMainActivity : NativeActivity() {
             Intent(Intent.ACTION_SEND).apply {
                 setType(type)
                 putExtra(Intent.EXTRA_STREAM, uri)
+                if (!subject.isNullOrEmpty()) putExtra(Intent.EXTRA_SUBJECT, subject)
             }
         }
         intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -700,8 +701,13 @@ class RlobKitMainActivity : NativeActivity() {
         /** Shares [path] via the system share sheet (MediaStore URI). Any thread. */
         @JvmStatic
         fun shareFile(path: String, mime: String) {
+            shareFile(path, mime, null)
+        }
+
+        @JvmStatic
+        fun shareFile(path: String, mime: String, subject: String?) {
             current?.get()?.let { activity ->
-                activity.runOnUiThread { activity.shareOrOpenFile(path, mime, open = false) }
+                activity.runOnUiThread { activity.shareOrOpenFile(path, mime, open = false, subject) }
             }
         }
 
