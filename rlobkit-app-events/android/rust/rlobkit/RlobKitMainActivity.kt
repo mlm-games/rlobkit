@@ -72,7 +72,8 @@ class RlobKitMainActivity : NativeActivity() {
             Log.w(TAG, "splash screen install failed", t)
         }
         super.onCreate(savedInstanceState)
-        current = WeakReference(this)
+        liveActivities.add(WeakReference(this))
+        current = liveActivities.last()
         RlobKitIntentBridge.capture(intent, contentResolver, filesDir)
         loadLibraryForJni()
         setupWindowInsetsListener()
@@ -91,14 +92,19 @@ class RlobKitMainActivity : NativeActivity() {
     override fun onDestroy() {
         unwatchWallpaperColors()
         if (Build.VERSION.SDK_INT >= 33) releaseBackHandling()
+        liveActivities.removeAll { it.get() == null || it.get() === this }
+        current = liveActivities.lastOrNull()
         // android-activity's native destroy callback waits for the Rust thread
         // to stop, but winit 0.30 never exits its Android loop on
         // MainEvent::Destroy. Calling super would block the main thread forever,
         // leaving the next launch stuck on the splash. A native activity that is
         // being destroyed has no state left to keep; end the process instead.
-        Process.killProcess(Process.myPid())
-        super.onDestroy()
-        if (current?.get() === this) current = null
+        // With a bubble instance alive alongside the main one, only the last
+        // instance ending kills the process, and super.onDestroy() is skipped
+        // for non-last instances so their destroy cannot hang the main thread.
+        if (liveActivities.isEmpty()) {
+            Process.killProcess(Process.myPid())
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -643,6 +649,8 @@ class RlobKitMainActivity : NativeActivity() {
 
         @Volatile
         private var current: WeakReference<RlobKitMainActivity>? = null
+
+        private val liveActivities = mutableListOf<WeakReference<RlobKitMainActivity>>()
 
         /**
          * Whether the splash screen must stay up. Starts true; the native
