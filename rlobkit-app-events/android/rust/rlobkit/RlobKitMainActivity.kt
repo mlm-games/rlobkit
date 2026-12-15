@@ -21,7 +21,9 @@ import android.os.VibratorManager
 import android.util.Log
 import android.view.KeyEvent
 import android.view.RoundedCorner
+import android.view.SurfaceView
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsAnimation
 import android.view.WindowInsetsController
@@ -92,16 +94,13 @@ class RlobKitMainActivity : NativeActivity() {
     override fun onDestroy() {
         unwatchWallpaperColors()
         if (Build.VERSION.SDK_INT >= 33) releaseBackHandling()
-        liveActivities.removeAll { it.get() == null || it.get() === this }
-        current = liveActivities.lastOrNull()
         // android-activity's native destroy callback waits for the Rust thread
         // to stop, but winit 0.30 never exits its Android loop on
         // MainEvent::Destroy. Calling super would block the main thread forever,
         // leaving the next launch stuck on the splash. A native activity that is
         // being destroyed has no state left to keep; end the process instead.
-        // With a bubble instance alive alongside the main one, only the last
-        // instance ending kills the process, and super.onDestroy() is skipped
-        // for non-last instances so their destroy cannot hang the main thread.
+        liveActivities.removeAll { it.get() == null || it.get() === this }
+        current = liveActivities.lastOrNull()
         if (liveActivities.isEmpty()) {
             Process.killProcess(Process.myPid())
         }
@@ -665,6 +664,38 @@ class RlobKitMainActivity : NativeActivity() {
         @JvmStatic
         fun setSplashKeepOnScreen(keep: Boolean) {
             splashKeepOnScreen = keep
+        }
+
+        @JvmStatic
+        fun accessibilityHostView(): View? {
+            val decor = current?.get()?.window?.decorView ?: return null
+            return findAccessibilityHost(decor)
+        }
+
+        private fun findAccessibilityHost(view: View): View? {
+            findSurfaceView(view)?.let { return it }
+            findByClassName(view, "NativeContentView")?.let { return it }
+            return null
+        }
+
+        private fun findSurfaceView(view: View): SurfaceView? {
+            if (view is SurfaceView) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    findSurfaceView(view.getChildAt(i))?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun findByClassName(view: View, suffix: String): View? {
+            if (view.javaClass.name.endsWith(suffix)) return view
+            if (view is ViewGroup) {
+                for (i in 0 until view.childCount) {
+                    findByClassName(view.getChildAt(i), suffix)?.let { return it }
+                }
+            }
+            return null
         }
 
         /**
