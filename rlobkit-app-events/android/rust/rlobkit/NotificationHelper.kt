@@ -165,16 +165,30 @@ object NotificationHelper {
                 }
             }
 
-            val style = Notification.MessagingStyle(self)
-                .setConversationTitle(title)
-                .setGroupConversation(true)
-                .addMessage(body, System.currentTimeMillis(), sender)
+            val existing = mgr.activeNotifications.firstOrNull {
+                it.tag == tag && it.id == NOTIFICATION_ID
+            }
+            val previousStyle = existing?.let {
+                try {
+                    Notification.MessagingStyle.extractMessagingStyleFromNotification(
+                        it.notification
+                    )
+                } catch (t: Throwable) {
+                    null
+                }
+            }
+            val style = previousStyle
+                ?: Notification.MessagingStyle(self)
+                    .setConversationTitle(title)
+                    .setGroupConversation(true)
+            style.addMessage(body, System.currentTimeMillis(), sender)
 
             val builder = Notification.Builder(ctx, CHANNEL_ID)
                 .setSmallIcon(smallRes)
                 .setStyle(style)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
+            if (existing != null) builder.setOnlyAlertOnce(true)
             if (number > 0) builder.setNumber(number)
             if (vibrate) builder.setVibrate(longArrayOf(0, 250, 250, 250))
             if (shortcutReady) builder.setShortcutId(shortcutId)
