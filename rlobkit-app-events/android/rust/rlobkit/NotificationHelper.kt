@@ -17,6 +17,8 @@ object NotificationHelper {
     private const val CHANNEL_ID = "messages"
     private const val CHANNEL_NAME = "Messages"
     private const val NOTIFICATION_ID = 1
+    private const val SUMMARY_NOTIFICATION_ID = 100
+    private const val GROUP_KEY = "org.mlm.rlobkit.messages"
 
     @JvmStatic
     fun post(
@@ -225,7 +227,9 @@ object NotificationHelper {
                 } catch (t: Throwable) {
                 }
             }
+            builder.setGroup(GROUP_KEY)
             mgr.notify(tag, NOTIFICATION_ID, builder.build())
+            updateSummary(ctx)
             true
         } catch (t: Throwable) {
             false
@@ -235,17 +239,18 @@ object NotificationHelper {
     @JvmStatic
     fun cancelConversation(ctx: Context, tag: String, keepBubbled: Boolean) {
         try {
-            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
+            val mgr = ctx.getSystemService(NotificationManager::class.java)
+                ?: return updateSummary(ctx)
             val active = mgr.activeNotifications.firstOrNull {
                 it.tag == tag && it.id == NOTIFICATION_ID
             }
             if (active == null) {
                 mgr.cancel(tag, NOTIFICATION_ID)
-                return
+                return updateSummary(ctx)
             }
             if (!keepBubbled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 mgr.cancel(tag, NOTIFICATION_ID)
-                return
+                return updateSummary(ctx)
             }
             val notif = active.notification
             val meta = notif.bubbleMetadata
@@ -255,9 +260,9 @@ object NotificationHelper {
             val bubbleIcon = meta?.icon
             if (meta == null || bubbleIntent == null || bubbleIcon == null || (!flagged && !suppressed)) {
                 mgr.cancel(tag, NOTIFICATION_ID)
-                return
+                return updateSummary(ctx)
             }
-            if (suppressed) return
+            if (suppressed) return updateSummary(ctx)
             val bubble = Notification.BubbleMetadata.Builder(bubbleIntent, bubbleIcon)
                 .setSuppressNotification(true)
             if (meta.desiredHeightResId != 0) {
@@ -280,6 +285,7 @@ object NotificationHelper {
             } else {
                 mgr.cancel(tag, NOTIFICATION_ID)
             }
+            updateSummary(ctx)
         } catch (t: Throwable) {
         }
     }
@@ -290,6 +296,53 @@ object NotificationHelper {
             ctx.getSystemService(NotificationManager::class.java)?.cancel(tag, NOTIFICATION_ID)
         } catch (t: Throwable) {
             // Nothing to clean up when the manager is unavailable.
+        }
+        updateSummary(ctx)
+    }
+
+    /** Post or clear the grouped summary for the active conversation notifications. */
+    private fun updateSummary(ctx: Context) {
+        try {
+            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return
+            val active = mgr.activeNotifications.filter { it.notification.group == GROUP_KEY }
+            val hasSummary = active.any {
+                it.id == SUMMARY_NOTIFICATION_ID &&
+                    (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            }
+            val children = active.filter {
+                (it.notification.flags and Notification.FLAG_GROUP_SUMMARY) == 0
+            }
+            if (children.isEmpty()) {
+                if (hasSummary) mgr.cancel(SUMMARY_NOTIFICATION_ID)
+                return
+            }
+            if (children.size == 1 && !hasSummary) return
+            val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+                ?: Intent(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                    setPackage(ctx.packageName)
+                }
+            launch.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            val pending = PendingIntent.getActivity(
+                ctx,
+                SUMMARY_NOTIFICATION_ID,
+                launch,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val text = "${children.size} conversations"
+            val summary = Notification.Builder(ctx, CHANNEL_ID)
+                .setSmallIcon(smallIcon(ctx))
+                .setContentTitle(text)
+                .setContentText(text)
+                .setContentIntent(pending)
+                .setGroup(GROUP_KEY)
+                .setGroupSummary(true)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+                .build()
+            mgr.notify(SUMMARY_NOTIFICATION_ID, summary)
+        } catch (t: Throwable) {
         }
     }
 
