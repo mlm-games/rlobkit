@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -739,6 +740,52 @@ class RlobKitMainActivity : NativeActivity() {
          * pixels. Returns false when no Activity is available or the platform
          * does not support PiP.
          */
+        private var proximityLock: PowerManager.WakeLock? = null
+
+        /** Keep the screen on while a call is showing. Any thread. */
+        @JvmStatic
+        fun setKeepScreenOn(on: Boolean) {
+            current?.get()?.let { activity ->
+                activity.runOnUiThread {
+                    if (on) {
+                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Turn the screen off while the phone is against the ear, via the
+         * proximity wake lock. Any thread.
+         */
+        @JvmStatic
+        fun setProximityScreenOff(on: Boolean) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                if (on) {
+                    if (proximityLock == null) {
+                        val manager =
+                            activity.getSystemService(Context.POWER_SERVICE) as PowerManager
+                        if (manager.isWakeLockLevelSupported(
+                                PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
+                            )
+                        ) {
+                            proximityLock =
+                                manager.newWakeLock(
+                                    PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                                    "sages:call"
+                                ).apply { setReferenceCounted(false) }
+                        }
+                    }
+                    proximityLock?.acquire()
+                } else {
+                    proximityLock?.let { if (it.isHeld) it.release() }
+                }
+            }
+        }
+
         @JvmStatic
         fun enterPip(width: Int, height: Int): Boolean {
             val activity = current?.get() ?: return false
