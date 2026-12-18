@@ -125,6 +125,38 @@ object NotificationHelper {
         bubbleClassName: String,
         vibrate: Boolean,
         number: Int,
+    ): Boolean = postConversationImpl(
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, null
+    )
+
+    /** Conversation notification with a media preview shown as the large icon. */
+    @JvmStatic
+    fun postConversationWithImage(
+        ctx: Context,
+        tag: String,
+        title: String,
+        senderName: String,
+        body: String,
+        deepLink: String,
+        bubbleClassName: String,
+        vibrate: Boolean,
+        number: Int,
+        image: ByteArray,
+    ): Boolean = postConversationImpl(
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, image
+    )
+
+    private fun postConversationImpl(
+        ctx: Context,
+        tag: String,
+        title: String,
+        senderName: String,
+        body: String,
+        deepLink: String,
+        bubbleClassName: String,
+        vibrate: Boolean,
+        number: Int,
+        image: ByteArray?,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -194,6 +226,13 @@ object NotificationHelper {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
             if (existing != null) builder.setOnlyAlertOnce(true)
+            if (image != null) {
+                try {
+                    android.graphics.BitmapFactory.decodeByteArray(image, 0, image.size)
+                        ?.let { builder.setLargeIcon(it) }
+                } catch (t: Throwable) {
+                }
+            }
             if (number > 0) builder.setNumber(number)
             if (vibrate) builder.setVibrate(longArrayOf(0, 250, 250, 250))
             if (shortcutReady) builder.setShortcutId(shortcutId)

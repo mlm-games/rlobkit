@@ -221,6 +221,83 @@ fn post_conversation_impl(
     }
 }
 
+/// Post (or replace) a conversation notification with a media preview shown
+/// as the large icon.
+#[allow(clippy::too_many_arguments)]
+pub fn post_conversation_with_image(
+    title: &str,
+    sender: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    bubble_class: &str,
+    vibrate: bool,
+    number: i32,
+    image: &[u8],
+) {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    post_conversation_with_image_impl(
+        title, sender, body, room_id, deep_link, bubble_class, vibrate, number, image,
+    );
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (
+            title, sender, body, room_id, deep_link, bubble_class, vibrate, number, image,
+        );
+    }
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[allow(clippy::too_many_arguments)]
+fn post_conversation_with_image_impl(
+    title: &str,
+    sender: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    bubble_class: &str,
+    vibrate: bool,
+    number: i32,
+    image: &[u8],
+) {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        let context = env.new_local_ref(jni_min_helper::android_context())?;
+        let tag = env.new_string(room_id)?;
+        let title = env.new_string(title)?;
+        let sender = env.new_string(sender)?;
+        let body = env.new_string(body)?;
+        let deep_link = env.new_string(deep_link)?;
+        let bubble_class = env.new_string(bubble_class)?;
+        let image = env.byte_array_from_slice(image)?;
+        env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("postConversationWithImage"),
+            jni_sig!(
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B)Z"
+            ),
+            &[
+                JValue::Object(&context),
+                JValue::Object(&tag.into()),
+                JValue::Object(&title.into()),
+                JValue::Object(&sender.into()),
+                JValue::Object(&body.into()),
+                JValue::Object(&deep_link.into()),
+                JValue::Object(&bubble_class.into()),
+                JValue::Bool(vibrate as _),
+                JValue::Int(number),
+                JValue::Object(&image.into()),
+            ],
+        )?;
+        env.exception_catch()?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::warn!("rlobkit_app_events::notifications: post conversation image failed: {error}");
+    }
+}
+
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 fn cancel_conversation_impl(room_id: &str, keep_bubbled: bool) {
     use jni::objects::JValue;
