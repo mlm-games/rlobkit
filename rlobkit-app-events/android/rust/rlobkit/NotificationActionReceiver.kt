@@ -19,6 +19,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_ROOM_ID = "room_id"
         const val ACTION_MARK_READ = "org.mlm.rlobkit.MARK_READ"
         const val ACTION_DISMISS = "org.mlm.rlobkit.DISMISS"
+        const val ACTION_DECLINE_CALL = "org.mlm.rlobkit.DECLINE_CALL"
     }
 }
 

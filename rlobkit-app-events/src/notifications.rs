@@ -317,6 +317,7 @@ fn can_bubble_impl() -> bool {
 pub enum NotificationAction {
     MarkRead,
     Dismiss,
+    DeclineCall,
 }
 
 type ActionHandler = dyn Fn(&str, NotificationAction) + Send + Sync;
@@ -339,6 +340,7 @@ pub fn dispatch_notification_action(room_id: &str, action: &str) {
     let action = match action {
         "org.mlm.rlobkit.MARK_READ" => NotificationAction::MarkRead,
         "org.mlm.rlobkit.DISMISS" => NotificationAction::Dismiss,
+        "org.mlm.rlobkit.DECLINE_CALL" => NotificationAction::DeclineCall,
         _ => return,
     };
     let handler = ACTION_HANDLER.get().and_then(|slot| {
@@ -348,5 +350,79 @@ pub fn dispatch_notification_action(room_id: &str, action: &str) {
     });
     if let Some(handler) = handler {
         handler(room_id, action);
+    }
+}
+
+/// Post (or replace) a ringing-call notification for `room_id`.
+pub fn post_call(title: &str, body: &str, room_id: &str, deep_link: &str, vibrate: bool) {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    post_call_impl(title, body, room_id, deep_link, vibrate);
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (title, body, room_id, deep_link, vibrate);
+    }
+}
+
+/// Cancel the ringing-call notification tagged with `room_id`.
+pub fn cancel_call(room_id: &str) {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    cancel_call_impl(room_id);
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = room_id;
+    }
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+fn post_call_impl(title: &str, body: &str, room_id: &str, deep_link: &str, vibrate: bool) {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        let context = env.new_local_ref(jni_min_helper::android_context())?;
+        let tag = env.new_string(room_id)?;
+        let title = env.new_string(title)?;
+        let body = env.new_string(body)?;
+        let deep_link = env.new_string(deep_link)?;
+        env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("postCall"),
+            jni_sig!(
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Z"
+            ),
+            &[
+                JValue::Object(&context),
+                JValue::Object(&tag.into()),
+                JValue::Object(&title.into()),
+                JValue::Object(&body.into()),
+                JValue::Object(&deep_link.into()),
+                JValue::Bool(vibrate as _),
+            ],
+        )?;
+        env.exception_catch()?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::warn!("rlobkit_app_events::notifications: post call failed: {error}");
+    }
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+fn cancel_call_impl(room_id: &str) {
+    use jni::objects::JValue;
+    use jni::{jni_sig, jni_str};
+    let result = jni_min_helper::jni_with_env(|env| {
+        let context = env.new_local_ref(jni_min_helper::android_context())?;
+        let tag = env.new_string(room_id)?;
+        env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("cancelCall"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)V"),
+            &[JValue::Object(&context), JValue::Object(&tag.into())],
+        )?;
+        env.exception_catch()?;
+        Ok(())
+    });
+    if let Err(error) = result {
+        log::warn!("rlobkit_app_events::notifications: cancel call failed: {error}");
     }
 }

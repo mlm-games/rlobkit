@@ -17,6 +17,9 @@ object NotificationHelper {
     private const val CHANNEL_ID = "messages"
     private const val CHANNEL_NAME = "Messages"
     private const val NOTIFICATION_ID = 1
+    private const val CALL_NOTIFICATION_ID = 2
+    private const val CALL_CHANNEL_ID = "calls"
+    private const val CALL_CHANNEL_NAME = "Calls"
     private const val SUMMARY_NOTIFICATION_ID = 100
     private const val GROUP_KEY = "org.mlm.rlobkit.messages"
 
@@ -252,6 +255,75 @@ object NotificationHelper {
             true
         } catch (t: Throwable) {
             false
+        }
+    }
+
+    /** Post (or replace) a ringing-call notification for the room tagged `tag`. */
+    @JvmStatic
+    fun postCall(
+        ctx: Context,
+        tag: String,
+        title: String,
+        body: String,
+        deepLink: String,
+        vibrate: Boolean,
+    ): Boolean {
+        return try {
+            val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                mgr.getNotificationChannel(CALL_CHANNEL_ID) == null
+            ) {
+                mgr.createNotificationChannel(
+                    NotificationChannel(
+                        CALL_CHANNEL_ID,
+                        CALL_CHANNEL_NAME,
+                        NotificationManager.IMPORTANCE_HIGH,
+                    )
+                )
+            }
+            val smallRes = smallIcon(ctx)
+            val builder = Notification.Builder(ctx, CALL_CHANNEL_ID)
+                .setSmallIcon(smallRes)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setCategory(Notification.CATEGORY_CALL)
+                .setAutoCancel(true)
+                .setOngoing(true)
+            if (vibrate) builder.setVibrate(longArrayOf(0, 500, 500, 500))
+            if (deepLink.isNotEmpty()) {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    setPackage(ctx.packageName)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                builder.setContentIntent(
+                    PendingIntent.getActivity(ctx, tag.hashCode(), intent, flags)
+                )
+            }
+            val actionFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val declineIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_DECLINE_CALL
+                putExtra(NotificationActionReceiver.EXTRA_ROOM_ID, tag)
+            }
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(ctx, smallRes),
+                    "Decline",
+                    PendingIntent.getBroadcast(ctx, tag.hashCode() + 2, declineIntent, actionFlags),
+                ).build()
+            )
+            mgr.notify(tag, CALL_NOTIFICATION_ID, builder.build())
+            true
+        } catch (t: Throwable) {
+            false
+        }
+    }
+
+    @JvmStatic
+    fun cancelCall(ctx: Context, tag: String) {
+        try {
+            ctx.getSystemService(NotificationManager::class.java)?.cancel(tag, CALL_NOTIFICATION_ID)
+        } catch (t: Throwable) {
         }
     }
 
