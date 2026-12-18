@@ -69,6 +69,7 @@ pub mod notifications;
 pub mod push;
 pub mod splash;
 pub mod system_bars;
+pub mod pip;
 pub mod theme;
 pub mod vibrator;
 

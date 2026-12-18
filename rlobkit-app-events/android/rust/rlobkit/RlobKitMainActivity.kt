@@ -1,6 +1,7 @@
 package rust.rlobkit
 
 import android.app.NativeActivity
+import android.app.PictureInPictureParams
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.ContentValues
@@ -19,6 +20,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import android.util.Log
+import android.util.Rational
 import android.view.KeyEvent
 import android.view.RoundedCorner
 import android.view.SurfaceView
@@ -104,6 +106,14 @@ class RlobKitMainActivity : NativeActivity() {
         if (liveActivities.isEmpty()) {
             Process.killProcess(Process.myPid())
         }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        nativePipChanged(isInPictureInPictureMode)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -588,6 +598,8 @@ class RlobKitMainActivity : NativeActivity() {
 
     external fun nativeEdgeToEdge(): Int
 
+    external fun nativePipChanged(active: Boolean)
+
     /**
      * An intent record was just written to the queue; wakes the native side so
      * it can drain it. Optional, like every other external here.
@@ -722,6 +734,29 @@ class RlobKitMainActivity : NativeActivity() {
          * Finishes the Activity when a back gesture was registered as handled
          * but nothing consumed it by the time it committed.
          */
+        /**
+         * Enters Picture-in-Picture with an optional aspect ratio, in raw
+         * pixels. Returns false when no Activity is available or the platform
+         * does not support PiP.
+         */
+        @JvmStatic
+        fun enterPip(width: Int, height: Int): Boolean {
+            val activity = current?.get() ?: return false
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
+            val builder = PictureInPictureParams.Builder()
+            if (width > 0 && height > 0) {
+                builder.setAspectRatio(Rational(width, height))
+            }
+            activity.runOnUiThread {
+                try {
+                    activity.enterPictureInPictureMode(builder.build())
+                } catch (e: Exception) {
+                    Log.w(TAG, "enterPip failed", e)
+                }
+            }
+            return true
+        }
+
         @JvmStatic
         fun finishActivity() {
             current?.get()?.let { activity ->

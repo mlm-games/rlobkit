@@ -144,6 +144,16 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeEdgeToEdge(
     i32::from(system_bars::edge_to_edge().to_wire())
 }
 
+/// Called by `RlobKitMainActivity` when Picture-in-Picture mode changes.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativePipChanged(
+    _env: EnvUnowned,
+    _this: jobject,
+    active: jboolean,
+) {
+    crate::pip::set_active(active != 0);
+}
+
 /// Called by `RlobKitMainActivity`'s `OnApplyWindowInsetsListener`.
 ///
 /// `vis_*` are the `WindowInsets.isVisible` results, where Android reports -1
