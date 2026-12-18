@@ -194,6 +194,25 @@ object NotificationHelper {
             if (number > 0) builder.setNumber(number)
             if (vibrate) builder.setVibrate(longArrayOf(0, 250, 250, 250))
             if (shortcutReady) builder.setShortcutId(shortcutId)
+            val actionFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val markReadIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_MARK_READ
+                putExtra(NotificationActionReceiver.EXTRA_ROOM_ID, tag)
+            }
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(ctx, smallRes),
+                    "Mark read",
+                    PendingIntent.getBroadcast(ctx, tag.hashCode(), markReadIntent, actionFlags),
+                ).build()
+            )
+            val dismissIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_DISMISS
+                putExtra(NotificationActionReceiver.EXTRA_ROOM_ID, tag)
+            }
+            builder.setDeleteIntent(
+                PendingIntent.getBroadcast(ctx, tag.hashCode() + 1, dismissIntent, actionFlags)
+            )
             if (deepLink.isNotEmpty()) {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

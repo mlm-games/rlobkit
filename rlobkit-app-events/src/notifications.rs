@@ -311,3 +311,42 @@ fn can_bubble_impl() -> bool {
     });
     result.unwrap_or(false)
 }
+
+/// An action the user took on a posted notification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotificationAction {
+    MarkRead,
+    Dismiss,
+}
+
+type ActionHandler = dyn Fn(&str, NotificationAction) + Send + Sync;
+
+static ACTION_HANDLER: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<ActionHandler>>>> =
+    std::sync::OnceLock::new();
+
+/// Register what notification actions should do with the room id. The handler
+/// runs on the thread that delivers the Android broadcast.
+pub fn set_on_notification_action(
+    handler: impl Fn(&str, NotificationAction) + Send + Sync + 'static,
+) {
+    let slot = ACTION_HANDLER.get_or_init(|| std::sync::Mutex::new(None));
+    *slot.lock().unwrap_or_else(|error| error.into_inner()) =
+        Some(std::sync::Arc::new(handler));
+}
+
+/// Called by the Android action receiver with the intent's action string.
+pub fn dispatch_notification_action(room_id: &str, action: &str) {
+    let action = match action {
+        "org.mlm.rlobkit.MARK_READ" => NotificationAction::MarkRead,
+        "org.mlm.rlobkit.DISMISS" => NotificationAction::Dismiss,
+        _ => return,
+    };
+    let handler = ACTION_HANDLER.get().and_then(|slot| {
+        slot.lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    });
+    if let Some(handler) = handler {
+        handler(room_id, action);
+    }
+}
