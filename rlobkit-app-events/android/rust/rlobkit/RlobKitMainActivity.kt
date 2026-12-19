@@ -486,14 +486,20 @@ class RlobKitMainActivity : NativeActivity() {
             put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "Pictures/Sages")
+                val relative = if (mime.startsWith("video/")) "Movies/Sages" else "Pictures/Sages"
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
             }
         }
         val uri = contentResolver.insert(collection, values) ?: return null
         return try {
-            contentResolver.openOutputStream(uri)?.use { out ->
-                file.inputStream().use { it.copyTo(out) }
-            } ?: uri
+            val out = contentResolver.openOutputStream(uri)
+            if (out == null) {
+                contentResolver.delete(uri, null, null)
+                return null
+            }
+            out.use { stream ->
+                file.inputStream().use { input -> input.copyTo(stream) }
+            }
             uri
         } catch (_: Exception) {
             contentResolver.delete(uri, null, null)
@@ -673,10 +679,21 @@ class RlobKitMainActivity : NativeActivity() {
             splashKeepOnScreen = keep
         }
 
+        /** JNI-callable from any thread; the View tree is only read on the UI thread. */
         @JvmStatic
         fun accessibilityHostView(): View? {
-            val decor = current?.get()?.window?.decorView ?: return null
-            return findAccessibilityHost(decor)
+            val activity = current?.get() ?: return null
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                return findAccessibilityHost(activity.window.decorView)
+            }
+            val latch = java.util.concurrent.CountDownLatch(1)
+            val result = java.util.concurrent.atomic.AtomicReference<View?>(null)
+            activity.runOnUiThread {
+                result.set(findAccessibilityHost(activity.window.decorView))
+                latch.countDown()
+            }
+            latch.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
+            return result.get()
         }
 
         private fun findAccessibilityHost(view: View): View? {

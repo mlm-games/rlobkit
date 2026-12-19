@@ -374,11 +374,11 @@ object NotificationHelper {
                 it.tag == tag && it.id == NOTIFICATION_ID
             }
             if (active == null) {
-                mgr.cancel(tag, NOTIFICATION_ID)
+                cancelTagged(ctx, mgr, tag)
                 return updateSummary(ctx)
             }
             if (!keepBubbled || Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-                mgr.cancel(tag, NOTIFICATION_ID)
+                cancelTagged(ctx, mgr, tag)
                 return updateSummary(ctx)
             }
             val notif = active.notification
@@ -388,7 +388,7 @@ object NotificationHelper {
             val bubbleIntent = meta?.intent
             val bubbleIcon = meta?.icon
             if (meta == null || bubbleIntent == null || bubbleIcon == null || (!flagged && !suppressed)) {
-                mgr.cancel(tag, NOTIFICATION_ID)
+                cancelTagged(ctx, mgr, tag)
                 return updateSummary(ctx)
             }
             if (suppressed) return updateSummary(ctx)
@@ -412,7 +412,7 @@ object NotificationHelper {
             if (updated != null) {
                 mgr.notify(tag, NOTIFICATION_ID, updated)
             } else {
-                mgr.cancel(tag, NOTIFICATION_ID)
+                cancelTagged(ctx, mgr, tag)
             }
             updateSummary(ctx)
         } catch (t: Throwable) {
@@ -422,11 +422,23 @@ object NotificationHelper {
     @JvmStatic
     fun cancel(ctx: Context, tag: String) {
         try {
-            ctx.getSystemService(NotificationManager::class.java)?.cancel(tag, NOTIFICATION_ID)
+            ctx.getSystemService(NotificationManager::class.java)?.let { mgr ->
+                cancelTagged(ctx, mgr, tag)
+            }
         } catch (t: Throwable) {
             // Nothing to clean up when the manager is unavailable.
         }
         updateSummary(ctx)
+    }
+
+    /** Cancel a room notification and its conversation shortcut. */
+    private fun cancelTagged(ctx: Context, mgr: NotificationManager, tag: String) {
+        mgr.cancel(tag, NOTIFICATION_ID)
+        try {
+            ctx.getSystemService(ShortcutManager::class.java)
+                ?.removeDynamicShortcuts(listOf("conv_$tag"))
+        } catch (t: Throwable) {
+        }
     }
 
     /** Post or clear the grouped summary for the active conversation notifications. */
