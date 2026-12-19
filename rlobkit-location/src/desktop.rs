@@ -17,6 +17,10 @@ impl ObserverSlot {
         *lock(&self.observer) = Some(observer);
     }
 
+    fn take(&self) -> Option<Arc<dyn LocationObserver>> {
+        lock(&self.observer).take()
+    }
+
     fn clear(&self) {
         *lock(&self.observer) = None;
     }
@@ -88,6 +92,7 @@ fn location_error_message(error: robius_location::Error) -> String {
 pub struct DesktopLocationSource {
     slot: Arc<ObserverSlot>,
     backend: Backend,
+    running: std::sync::atomic::AtomicBool,
 }
 
 impl DesktopLocationSource {
@@ -97,20 +102,27 @@ impl DesktopLocationSource {
                 observer: Mutex::new(None),
             }),
             backend: Backend::new(),
+            running: std::sync::atomic::AtomicBool::new(false),
         }
     }
 
     fn start(&self, observer: Arc<dyn LocationObserver>) -> Result<(), LocationError> {
         self.slot.set(observer);
+        if self.running.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
         if let Err(error) = self.backend.start(self.slot.clone()) {
             self.slot.clear();
+            self.running.store(false, std::sync::atomic::Ordering::SeqCst);
             return Err(error);
         }
         Ok(())
     }
 
     fn stop(&self) {
-        self.backend.stop();
+        if self.running.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            self.backend.stop();
+        }
         self.slot.clear();
     }
 }
@@ -181,7 +193,16 @@ impl DesktopLocationSource {
             state: Mutex::new(None),
             ready: Condvar::new(),
         });
-        self.start(one_shot.clone())?;
+        // A one-shot must not tear down live updates: keep the running
+        // observer and put it back afterwards.
+        let previous = self.slot.take();
+        let was_running = self.running.load(std::sync::atomic::Ordering::SeqCst);
+        if let Err(error) = self.start(one_shot.clone()) {
+            if let Some(previous) = previous {
+                self.slot.set(previous);
+            }
+            return Err(error);
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(20);
         let result = {
             let mut state = lock(&one_shot.state);
@@ -198,7 +219,14 @@ impl DesktopLocationSource {
             }
             state.take()
         };
-        self.stop();
+        if was_running {
+            match previous {
+                Some(observer) => self.slot.set(observer),
+                None => self.stop(),
+            }
+        } else {
+            self.stop();
+        }
         match result {
             Some(Ok(location)) => Ok(location),
             Some(Err(message)) => Err(LocationError::Unavailable(message)),
