@@ -1384,6 +1384,7 @@ fn capture_values<'a>(
     env: &mut Env<'a>,
     display_name: Option<&str>,
     pending: bool,
+    options: &crate::picker::CaptureOptions,
 ) -> Result<JObject<'a>, JniError> {
     let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
     let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
@@ -1395,9 +1396,12 @@ fn capture_values<'a>(
         )?
         .i()?;
     if let Some(name) = display_name {
-        let mut entries = vec![("_display_name", name), ("mime_type", "image/jpeg")];
+        let mut entries = vec![
+            ("_display_name", name),
+            ("mime_type", options.mime_type.as_str()),
+        ];
         if sdk >= 29 {
-            entries.push(("relative_path", "DCIM/Sages"));
+            entries.push(("relative_path", options.album.as_str()));
         }
         for (key, value) in entries {
             let jkey = JString::new(env, key)?;
@@ -1434,14 +1438,17 @@ fn capture_values<'a>(
     Ok(values)
 }
 
-fn create_pending_capture_image(env: &mut Env<'_>) -> Result<(String, String), JniError> {
+fn create_pending_capture_image(
+    env: &mut Env<'_>,
+    options: &crate::picker::CaptureOptions,
+) -> Result<(String, String), JniError> {
     let millis = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let display_name = format!("sages-capture-{millis}.jpg");
+    let display_name = format!("{}-{millis}.jpg", options.name_prefix);
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, Some(&display_name), true)?;
+    let values = capture_values(env, Some(&display_name), true, options)?;
     let media_class = env.find_class(jni_str!("android/provider/MediaStore$Images$Media"))?;
     let collection = env
         .get_static_field(
@@ -1478,7 +1485,7 @@ fn parse_uri<'a>(env: &mut Env<'a>, uri: &str) -> Result<Uri<'a>, JniError> {
 
 fn set_capture_pending(env: &mut Env<'_>, uri: &str, pending: bool) -> Result<(), JniError> {
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, None, pending)?;
+    let values = capture_values(env, None, pending, &crate::picker::CaptureOptions::default())?;
     let juri = parse_uri(env, uri)?;
     env.call_method(
         &resolver,
@@ -1841,10 +1848,17 @@ fn request_camera_permission() -> Result<bool, RlobKitError> {
 }
 
 pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
+    capture_photo_with(crate::picker::CaptureOptions::default()).await
+}
+
+pub async fn capture_photo_with(
+    options: crate::picker::CaptureOptions,
+) -> Result<Option<PlatformFile>, RlobKitError> {
     if !has_camera_permission()? && !request_camera_permission()? {
         return Ok(None);
     }
-    let (uri_string, display_name) = with_android_env(create_pending_capture_image)?;
+    let (uri_string, display_name) =
+        with_android_env(|env| create_pending_capture_image(env, &options))?;
     let intent = with_android_env(|env| {
         let action = JString::new(env, ACTION_IMAGE_CAPTURE)?;
         let intent = Intent::new(env, action)?;

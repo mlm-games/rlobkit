@@ -21,6 +21,27 @@ pub struct SaveFileOptions {
     pub data: Option<Vec<u8>>,
 }
 
+/// Where and how a captured photo is stored.
+#[derive(Debug, Clone)]
+pub struct CaptureOptions {
+    /// MediaStore relative path, such as `DCIM/MyApp`.
+    pub album: String,
+    /// MIME type recorded for the captured image.
+    pub mime_type: String,
+    /// Prefix of the generated file name.
+    pub name_prefix: String,
+}
+
+impl Default for CaptureOptions {
+    fn default() -> Self {
+        Self {
+            album: "DCIM/Sages".to_owned(),
+            mime_type: "image/jpeg".to_owned(),
+            name_prefix: "sages-capture".to_owned(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct OpenDirectoryOptions {
     pub title: Option<String>,
@@ -29,6 +50,11 @@ pub struct OpenDirectoryOptions {
 
 trait PlatformBackend {
     async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError>;
+    async fn capture_photo_with(
+        _options: CaptureOptions,
+    ) -> Result<Option<PlatformFile>, RlobKitError> {
+        Self::capture_photo().await
+    }
     async fn open_file_picker(
         opts: OpenFileOptions,
     ) -> Result<Option<Vec<PlatformFile>>, RlobKitError>;
@@ -119,6 +145,12 @@ struct Backend;
 
 #[cfg(target_os = "android")]
 impl PlatformBackend for Backend {
+    async fn capture_photo_with(
+        options: CaptureOptions,
+    ) -> Result<Option<PlatformFile>, RlobKitError> {
+        crate::android::capture_photo_with(options).await
+    }
+
     async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
         crate::android::capture_photo().await
     }
@@ -153,6 +185,13 @@ pub struct RlobKit;
 impl RlobKit {
     pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
         Backend::capture_photo().await
+    }
+
+    /// Capture a photo, choosing where and how it is stored.
+    pub async fn capture_photo_with(
+        options: CaptureOptions,
+    ) -> Result<Option<PlatformFile>, RlobKitError> {
+        Backend::capture_photo_with(options).await
     }
 
     pub async fn open_file_picker(

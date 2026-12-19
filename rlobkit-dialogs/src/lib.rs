@@ -29,7 +29,7 @@ pub use blocking::{
 };
 
 pub use mode::RlobKitMode;
-pub use picker::{OpenDirectoryOptions, OpenFileOptions, RlobKit, SaveFileOptions};
+pub use picker::{CaptureOptions, OpenDirectoryOptions, OpenFileOptions, RlobKit, SaveFileOptions};
 pub use rlobkit_core::{PlatformDirectory, PlatformFile, RlobKitError};
 pub use types::RlobKitType;
 
