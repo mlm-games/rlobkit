@@ -98,10 +98,14 @@ fn shared_pending_state() -> Option<&'static (Mutex<PendingRequest>, Condvar)> {
     })
 }
 
-fn saver_fd_state() -> &'static Mutex<HashMap<String, i32>> {
-    static STATE: OnceLock<Mutex<HashMap<String, i32>>> = OnceLock::new();
+fn saver_fd_state() -> &'static Mutex<HashMap<String, (i32, std::time::Instant)>> {
+    static STATE: OnceLock<Mutex<HashMap<String, (i32, std::time::Instant)>>> = OnceLock::new();
     STATE.get_or_init(|| Mutex::new(HashMap::new()))
 }
+
+/// How long a writable fd waits for its document to be written before it is
+/// closed. A save that is never written must not hold the fd forever.
+const SAVER_FD_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 fn close_raw_fd(fd: i32) {
     if fd < 0 {
@@ -118,7 +122,18 @@ fn stash_writable_fd_for_uri(uri: &str, fd: i32) {
     }
 
     if let Ok(mut map) = saver_fd_state().lock() {
-        if let Some(old_fd) = map.insert(uri.to_string(), fd) {
+        let now = std::time::Instant::now();
+        let stale: Vec<String> = map
+            .iter()
+            .filter(|(_, (_, at))| now.duration_since(*at) > SAVER_FD_TTL)
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in stale {
+            if let Some((old_fd, _)) = map.remove(&key) {
+                close_raw_fd(old_fd);
+            }
+        }
+        if let Some((old_fd, _)) = map.insert(uri.to_string(), (fd, now)) {
             close_raw_fd(old_fd);
         }
         log::info!("rlobkit-dialogs: stashed writable fd for uri={uri}");
@@ -129,7 +144,7 @@ fn stash_writable_fd_for_uri(uri: &str, fd: i32) {
 }
 
 pub fn take_writable_fd_for_uri(uri: &str) -> Option<i32> {
-    saver_fd_state().lock().ok()?.remove(uri)
+    saver_fd_state().lock().ok()?.remove(uri).map(|(fd, _)| fd)
 }
 
 fn map_jni_error(error: JniError) -> RlobKitError {
@@ -1930,9 +1945,12 @@ pub async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFil
         ..
     } = result;
 
-    let uri = data_uri
-        .or_else(|| clip_uris.into_iter().next())
-        .ok_or_else(|| RlobKitError::InvalidUri("No save URI returned".into()))?;
+    let Some(uri) = data_uri.or_else(|| clip_uris.into_iter().next()) else {
+        if let Some(fd) = open_fd {
+            close_raw_fd(fd);
+        }
+        return Err(RlobKitError::InvalidUri("No save URI returned".into()));
+    };
 
     if let Some(fd) = open_fd {
         stash_writable_fd_for_uri(&uri, fd);
@@ -2030,6 +2048,10 @@ fn on_activity_result_internal(
                 "rlobkit-dialogs: ignoring result for request={request_code}, pending={:?}",
                 guard.request_code
             );
+            drop(guard);
+            if let Some(fd) = open_fd {
+                close_raw_fd(fd);
+            }
             return;
         }
 
