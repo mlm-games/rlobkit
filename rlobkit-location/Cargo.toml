@@ -21,6 +21,7 @@ dispatch2 = "0.3"
 jni = "0.22.4"
 jni-min-helper = "0.4"
 ndk-context = "0.1"
+rlobkit-dialogs = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 futures-lite = "2"

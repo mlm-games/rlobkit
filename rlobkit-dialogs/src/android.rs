@@ -267,6 +267,23 @@ fn wait_for_result(request_code: i32) -> Result<ActivityResult, RlobKitError> {
     }
 }
 
+/// Register a helper-activity request that is about to be launched.
+pub fn begin_helper_request(request_code: i32) -> Result<(), RlobKitError> {
+    begin_request(request_code)
+}
+
+/// Wait for that request's activity result. Returns whether it succeeded.
+pub fn wait_for_helper_result(request_code: i32) -> Result<bool, RlobKitError> {
+    let result = wait_for_result(request_code)?;
+    Ok(result.result_code == RESULT_OK)
+}
+
+/// Drop a helper request that was never launched.
+pub fn cancel_helper_request() {
+    cancel_request();
+}
+
+
 jni::bind_java_type! {
     ContentResolver => "android.content.ContentResolver",
     type_map = {

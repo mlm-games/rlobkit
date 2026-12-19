@@ -93,7 +93,9 @@ fn request_permission_impl() -> Result<bool, LocationError> {
     if has_permission_impl()? {
         return Ok(true);
     }
-    with_env(|env| {
+    rlobkit_dialogs::begin_helper_request(LOCATION_REQUEST_CODE)
+        .map_err(|error| LocationError::Unavailable(error.to_string()))?;
+    let launched = with_env(|env| {
         let context = current_context(env)?;
         let package_name = env
             .call_method(
@@ -149,17 +151,14 @@ fn request_permission_impl() -> Result<bool, LocationError> {
             &[JValue::Object(&intent)],
         )?;
         Ok(())
-    })?;
-    let deadline = Instant::now() + Duration::from_secs(120);
-    loop {
-        if has_permission_impl()? {
-            return Ok(true);
-        }
-        if Instant::now() >= deadline {
-            return Ok(false);
-        }
-        std::thread::sleep(Duration::from_millis(250));
+    });
+    if let Err(error) = launched {
+        rlobkit_dialogs::cancel_helper_request();
+        return Err(error);
     }
+    let granted = rlobkit_dialogs::wait_for_helper_result(LOCATION_REQUEST_CODE)
+        .map_err(|error| LocationError::Unavailable(error.to_string()))?;
+    Ok(granted || has_permission_impl()?)
 }
 
 fn last_known() -> Result<Option<LocationData>, LocationError> {
