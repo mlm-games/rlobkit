@@ -213,6 +213,7 @@ object RlobKitIntentBridge {
                 throw java.io.IOException("cannot create $dir")
             }
             val name = "%013d%04d%s".format(
+                java.util.Locale.ROOT,
                 System.currentTimeMillis(),
                 SEQUENCE.getAndIncrement() and 0xFFFF,
                 SUFFIX,

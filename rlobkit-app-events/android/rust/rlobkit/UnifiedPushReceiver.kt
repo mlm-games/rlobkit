@@ -8,6 +8,7 @@ import org.unifiedpush.android.connector.data.PushMessage
 
 class UnifiedPushReceiver : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
+        RlobKitMainActivity.ensureNativeLibrary(applicationContext)
         try {
             nativeOnMessage(message.content)
         } catch (t: Throwable) {
@@ -16,6 +17,7 @@ class UnifiedPushReceiver : PushService() {
     }
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        RlobKitMainActivity.ensureNativeLibrary(applicationContext)
         try {
             UnifiedPushBridge.saveEndpoint(applicationContext, endpoint.url)
         } catch (t: Throwable) {

@@ -7,6 +7,7 @@ import android.content.Intent
 /** Delivers notification action-button and dismiss events to the native side. */
 class NotificationActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        RlobKitMainActivity.ensureNativeLibrary(context)
         val roomId = intent.getStringExtra(EXTRA_ROOM_ID) ?: return
         val action = intent.action ?: return
         try {

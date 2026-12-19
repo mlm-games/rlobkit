@@ -7,10 +7,8 @@ import android.os.Bundle
 class BubbleActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val forward = Intent(this, RlobKitMainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = intent.data
-            putExtra(EXTRA_BUBBLE, true)
+        val forward = Intent(intent).apply {
+            setClass(this@BubbleActivity, RlobKitMainActivity::class.java)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         }
         startActivity(forward)

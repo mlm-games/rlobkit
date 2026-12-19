@@ -95,6 +95,8 @@ class RlobKitMainActivity : NativeActivity() {
     }
 
     override fun onDestroy() {
+        proximityLock?.let { if (it.isHeld) it.release() }
+        proximityLock = null
         unwatchWallpaperColors()
         if (Build.VERSION.SDK_INT >= 33) releaseBackHandling()
         // android-activity's native destroy callback waits for the Rust thread
@@ -104,7 +106,7 @@ class RlobKitMainActivity : NativeActivity() {
         // being destroyed has no state left to keep; end the process instead.
         liveActivities.removeAll { it.get() == null || it.get() === this }
         current = liveActivities.lastOrNull()
-        if (liveActivities.isEmpty()) {
+        if (liveActivities.isEmpty() && isFinishing) {
             Process.killProcess(Process.myPid())
         }
     }
@@ -114,7 +116,10 @@ class RlobKitMainActivity : NativeActivity() {
         newConfig: Configuration,
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
-        nativePipChanged(isInPictureInPictureMode)
+        try {
+            nativePipChanged(isInPictureInPictureMode)
+        } catch (_: UnsatisfiedLinkError) {
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -156,23 +161,7 @@ class RlobKitMainActivity : NativeActivity() {
      * mismatched library take down the Activity.
      */
     private fun loadLibraryForJni() {
-        val libName = try {
-            val info = packageManager.getActivityInfo(
-                ComponentName(this, javaClass),
-                PackageManager.GET_META_DATA,
-            )
-            info.metaData?.getString("android.app.lib_name") ?: "main"
-        } catch (e: Exception) {
-            Log.e(TAG, "cannot read lib_name from the manifest", e)
-            "main"
-        }
-        try {
-            System.loadLibrary(libName)
-        } catch (e: UnsatisfiedLinkError) {
-            Log.e(TAG, "loadLibrary($libName) failed; native calls are inert", e)
-        } catch (e: Exception) {
-            Log.e(TAG, "loadLibrary($libName) failed", e)
-        }
+        ensureNativeLibrary(this)
     }
 
     /**
@@ -538,7 +527,12 @@ class RlobKitMainActivity : NativeActivity() {
     private fun pushAppearance() {
         val dynamicAvailable = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         val palette = if (dynamicAvailable) {
-            DynamicTheme.build(resources, DynamicTheme.isNight(resources.configuration))
+            try {
+                DynamicTheme.build(resources, DynamicTheme.isNight(resources.configuration))
+            } catch (t: Throwable) {
+                Log.w(TAG, "dynamic theme unavailable", t)
+                null
+            }
         } else {
             null
         }
@@ -741,6 +735,32 @@ class RlobKitMainActivity : NativeActivity() {
          * does not support PiP.
          */
         private var proximityLock: PowerManager.WakeLock? = null
+
+        /**
+         * Loads the app's native library so JNI entry points resolve. Receivers
+         * can start a fresh process, so they must call this before any
+         * `external fun`.
+         */
+        @JvmStatic
+        fun ensureNativeLibrary(context: Context) {
+            val libName = try {
+                val info = context.packageManager.getActivityInfo(
+                    ComponentName(context, RlobKitMainActivity::class.java),
+                    PackageManager.GET_META_DATA,
+                )
+                info.metaData?.getString("android.app.lib_name") ?: "main"
+            } catch (e: Exception) {
+                Log.e(TAG, "cannot read lib_name from the manifest", e)
+                "main"
+            }
+            try {
+                System.loadLibrary(libName)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.e(TAG, "loadLibrary($libName) failed; native calls are inert", e)
+            } catch (e: Exception) {
+                Log.e(TAG, "loadLibrary($libName) failed", e)
+            }
+        }
 
         /** Keep the screen on while a call is showing. Any thread. */
         @JvmStatic

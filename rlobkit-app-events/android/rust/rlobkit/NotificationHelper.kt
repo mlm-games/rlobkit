@@ -307,11 +307,10 @@ object NotificationHelper {
         deepLink: String,
         vibrate: Boolean,
     ): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         return try {
             val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                mgr.getNotificationChannel(CALL_CHANNEL_ID) == null
-            ) {
+            if (mgr.getNotificationChannel(CALL_CHANNEL_ID) == null) {
                 mgr.createNotificationChannel(
                     NotificationChannel(
                         CALL_CHANNEL_ID,
