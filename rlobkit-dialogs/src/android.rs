@@ -2172,35 +2172,48 @@ pub fn on_activity_result_from_intent(
         open_fd.is_some()
     );
 
-    let data_uri = intent
-        .get_data(env)
-        .map_err(map_jni_error)
-        .and_then(|uri| to_uri_string(env, &uri).map_err(map_jni_error))?;
-
-    let mut clip_uris = Vec::new();
-    let clip_data = intent.get_clip_data(env).map_err(map_jni_error)?;
-    if !clip_data.is_null() {
-        let count = clip_data.get_item_count(env).map_err(map_jni_error)?;
-        for idx in 0..count {
-            let item = clip_data.get_item_at(env, idx).map_err(map_jni_error)?;
-            if item.is_null() {
-                continue;
-            }
-            let uri = item.get_uri(env).map_err(map_jni_error)?;
-            if let Some(uri) = to_uri_string(env, &uri).map_err(map_jni_error)? {
-                clip_uris.push(uri);
+    let parsed = (|| -> Result<(Option<String>, Vec<String>), JniError> {
+        let data_uri = intent
+            .get_data(env)
+            .and_then(|uri| to_uri_string(env, &uri))?;
+        let mut clip_uris = Vec::new();
+        let clip_data = intent.get_clip_data(env)?;
+        if !clip_data.is_null() {
+            let count = clip_data.get_item_count(env)?;
+            for idx in 0..count {
+                let item = clip_data.get_item_at(env, idx)?;
+                if item.is_null() {
+                    continue;
+                }
+                let uri = item.get_uri(env)?;
+                if let Some(uri) = to_uri_string(env, &uri)? {
+                    clip_uris.push(uri);
+                }
             }
         }
-    }
+        Ok((data_uri, clip_uris))
+    })();
 
-    on_activity_result_internal(
-        request_code,
-        result_code,
-        data_uri,
-        clip_uris,
-        grant_flags,
-        open_fd,
-    );
+    match parsed {
+        Ok((data_uri, clip_uris)) => {
+            on_activity_result_internal(
+                request_code,
+                result_code,
+                data_uri,
+                clip_uris,
+                grant_flags,
+                open_fd,
+            );
+        }
+        Err(error) => {
+            // The waiter must still be released and a stashed fd closed.
+            if let Some(fd) = open_fd {
+                close_raw_fd(fd);
+            }
+            on_activity_result_internal(request_code, 0, None, Vec::new(), 0, None);
+            return Err(map_jni_error(error));
+        }
+    }
 
     Ok(())
 }
