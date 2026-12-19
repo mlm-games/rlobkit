@@ -679,6 +679,19 @@ class RlobKitMainActivity : NativeActivity() {
             splashKeepOnScreen = keep
         }
 
+        /** JNI-callable: toggles FLAG_SECURE on the main window. */
+        @JvmStatic
+        fun setSecureFlag(secure: Boolean) {
+            val activity = current?.get() ?: return
+            activity.runOnUiThread {
+                if (secure) {
+                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+        }
+
         /** JNI-callable from any thread; the View tree is only read on the UI thread. */
         @JvmStatic
         fun accessibilityHostView(): View? {
