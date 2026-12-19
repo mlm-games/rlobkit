@@ -8,6 +8,9 @@ pub enum RlobKitError {
     #[error("Picker cancelled by user")]
     Cancelled,
 
+    #[error("Permission denied: {0}")]
+    PermissionDenied(String),
+
     #[error("Unsupported operation: {0}")]
     UnsupportedOperation(String),
 

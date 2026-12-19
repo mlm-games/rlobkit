@@ -1933,7 +1933,8 @@ pub async fn capture_photo_with(
     options: crate::picker::CaptureOptions,
 ) -> Result<Option<PlatformFile>, RlobKitError> {
     if !has_camera_permission()? && !request_camera_permission()? {
-        return Ok(None);
+        // A denied permission is not the same as backing out of the camera.
+        return Err(RlobKitError::PermissionDenied("camera".into()));
     }
     let (uri_string, display_name) =
         with_android_env(|env| create_pending_capture_image(env, &options))?;
