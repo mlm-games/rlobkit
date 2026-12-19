@@ -8,6 +8,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
@@ -42,16 +43,22 @@ public final class RlobKitPickerActivity extends Activity {
 
     private String resolveNativeLibraryName() {
         try {
-            ComponentName componentName = new ComponentName(getPackageName(), "android.app.NativeActivity");
-            ActivityInfo info = getPackageManager().getActivityInfo(componentName, PackageManager.GET_META_DATA);
-            if (info.metaData != null) {
-                String value = info.metaData.getString(NATIVE_LIB_META_KEY);
-                if (value != null && !value.isEmpty()) {
-                    return value;
+            PackageInfo info = getPackageManager().getPackageInfo(
+                    getPackageName(),
+                    PackageManager.GET_ACTIVITIES | PackageManager.GET_META_DATA);
+            if (info.activities != null) {
+                for (ActivityInfo activity : info.activities) {
+                    if (activity.metaData == null) {
+                        continue;
+                    }
+                    String value = activity.metaData.getString(NATIVE_LIB_META_KEY);
+                    if (value != null && !value.isEmpty()) {
+                        return value;
+                    }
                 }
             }
         } catch (Exception e) {
-            Log.w(TAG, "Failed to resolve native lib name from NativeActivity metadata", e);
+            Log.w(TAG, "Failed to resolve native lib name from activity metadata", e);
         }
         return null;
     }
@@ -61,41 +68,38 @@ public final class RlobKitPickerActivity extends Activity {
             return;
         }
 
+        boolean loadedAny = false;
         String libName = resolveNativeLibraryName();
         if (libName != null) {
             try {
                 System.loadLibrary(libName);
-                nativeLibraryLoaded = true;
-                return;
+                loadedAny = true;
             } catch (UnsatisfiedLinkError e) {
                 Log.w(TAG, "Failed to load native library by name: " + libName, e);
             }
         }
 
+        // Load every candidate: the first library that loads successfully is
+        // not necessarily the one that exports nativeOnActivityResult.
         String nativeDir = getApplicationInfo().nativeLibraryDir;
-        if (nativeDir == null || nativeDir.isEmpty()) {
-            return;
-        }
-
-        File dir = new File(nativeDir);
-        File[] files = dir.listFiles();
-        if (files == null) {
-            return;
-        }
-
-        for (File file : files) {
-            String name = file.getName();
-            if (!name.endsWith(".so")) {
-                continue;
-            }
-            try {
-                System.load(file.getAbsolutePath());
-                nativeLibraryLoaded = true;
-                return;
-            } catch (UnsatisfiedLinkError ignored) {
-                // keep trying other libraries
+        if (nativeDir != null && !nativeDir.isEmpty()) {
+            File[] files = new File(nativeDir).listFiles();
+            if (files != null) {
+                for (File file : files) {
+                    String name = file.getName();
+                    if (!name.endsWith(".so")) {
+                        continue;
+                    }
+                    try {
+                        System.load(file.getAbsolutePath());
+                        loadedAny = true;
+                    } catch (UnsatisfiedLinkError ignored) {
+                        // keep trying other libraries
+                    }
+                }
             }
         }
+        nativeLibraryLoaded = loadedAny;
     }
 
     private int grantFlagsFromResult(int intentFlags) {
