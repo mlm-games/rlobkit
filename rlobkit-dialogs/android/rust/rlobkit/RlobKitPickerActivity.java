@@ -30,7 +30,7 @@ public final class RlobKitPickerActivity extends Activity {
     private static final String EXTRA_CREDENTIAL_TITLE = "rust.rlobkit.extra.CREDENTIAL_TITLE";
     private static final String EXTRA_CREDENTIAL_SUBTITLE = "rust.rlobkit.extra.CREDENTIAL_SUBTITLE";
     private static final String NATIVE_LIB_META_KEY = "android.app.lib_name";
-    private static final int REQUEST_CREATE_DOCUMENT = 41004;
+    private static final int REQUEST_CREATE_DOCUMENT_SLOT = 4;
 
     private static final int RESULT_CANCELED = 0;
     private static final int FLAG_GRANT_READ_URI_PERMISSION = Intent.FLAG_GRANT_READ_URI_PERMISSION;
@@ -179,7 +179,7 @@ public final class RlobKitPickerActivity extends Activity {
     }
 
     private void attachWritableFdForCreateDocument(int requestCode, Intent data) {
-        if (requestCode != REQUEST_CREATE_DOCUMENT || data == null) {
+        if ((requestCode & 0xF) != REQUEST_CREATE_DOCUMENT_SLOT || data == null) {
             return;
         }
 

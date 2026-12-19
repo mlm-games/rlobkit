@@ -19,16 +19,26 @@ use std::time::{Duration, Instant};
 
 const EXTRA_OPEN_FD: &str = "rust.rlobkit.extra.OPEN_FD";
 
-const REQUEST_OPEN_SINGLE: i32 = 41001;
-const REQUEST_OPEN_MULTI: i32 = 41002;
-const REQUEST_OPEN_DIRECTORY: i32 = 41003;
-const REQUEST_CREATE_DOCUMENT: i32 = 41004;
-const REQUEST_CAPTURE_PHOTO: i32 = 41005;
-const REQUEST_CAMERA_PERMISSION: i32 = 41006;
-const REQUEST_DEVICE_CREDENTIAL: i32 = 41008;
-const REQUEST_NOTIFICATION_PERMISSION: i32 = 41009;
-const REQUEST_RECORD_AUDIO_PERMISSION: i32 = 41010;
-const REQUEST_LOCAL_NETWORK_PERMISSION: i32 = 41011;
+const SLOT_OPEN_SINGLE: i32 = 1;
+const SLOT_OPEN_MULTI: i32 = 2;
+const SLOT_OPEN_DIRECTORY: i32 = 3;
+const SLOT_CREATE_DOCUMENT: i32 = 4;
+const SLOT_CAPTURE_PHOTO: i32 = 5;
+const SLOT_CAMERA_PERMISSION: i32 = 6;
+const SLOT_DEVICE_CREDENTIAL: i32 = 7;
+const SLOT_NOTIFICATION_PERMISSION: i32 = 8;
+const SLOT_RECORD_AUDIO_PERMISSION: i32 = 9;
+const SLOT_LOCAL_NETWORK_PERMISSION: i32 = 10;
+
+static NEXT_REQUEST_CODE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// A request code that is never reused, so a result from an abandoned
+/// activity cannot satisfy a later request. The low bits keep the flow's
+/// slot readable by the helper activity.
+fn next_request_code(slot: i32) -> i32 {
+    let sequence = NEXT_REQUEST_CODE.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 3000;
+    sequence * 16 + (slot & 0xF)
+}
 
 const EXTRA_REQUEST_CAMERA_PERMISSION: &str = "rust.rlobkit.extra.REQUEST_CAMERA_PERMISSION";
 const EXTRA_REQUEST_DEVICE_CREDENTIAL: &str = "rust.rlobkit.extra.REQUEST_DEVICE_CREDENTIAL";
@@ -1495,13 +1505,14 @@ pub fn request_device_credential_blocking(
     title: &str,
     subtitle: &str,
 ) -> Result<bool, RlobKitError> {
-    begin_request(REQUEST_DEVICE_CREDENTIAL)?;
+    let code = next_request_code(SLOT_DEVICE_CREDENTIAL);
+    begin_request(code)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
         let dummy_target = Intent::new(env, dummy_action)?;
         let helper_intent =
-            build_helper_launch_intent(env, &context, &dummy_target, REQUEST_DEVICE_CREDENTIAL)?;
+            build_helper_launch_intent(env, &context, &dummy_target, code)?;
         let key = JString::new(env, EXTRA_REQUEST_DEVICE_CREDENTIAL)?;
         let _ = env.call_method(
             &helper_intent,
@@ -1549,7 +1560,7 @@ pub fn request_device_credential_blocking(
         cancel_request();
         return Err(error);
     }
-    let result = wait_for_result(REQUEST_DEVICE_CREDENTIAL)?;
+    let result = wait_for_result(code)?;
     Ok(result.result_code == RESULT_OK)
 }
 
@@ -1574,7 +1585,8 @@ pub fn request_record_audio_permission_blocking() -> Result<bool, RlobKitError> 
     if has_record_audio_permission() {
         return Ok(true);
     }
-    begin_request(REQUEST_RECORD_AUDIO_PERMISSION)?;
+    let code = next_request_code(SLOT_RECORD_AUDIO_PERMISSION);
+    begin_request(code)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
@@ -1583,7 +1595,7 @@ pub fn request_record_audio_permission_blocking() -> Result<bool, RlobKitError> 
             env,
             &context,
             &dummy_target,
-            REQUEST_RECORD_AUDIO_PERMISSION,
+            code,
         )?;
         let key = JString::new(env, EXTRA_REQUEST_PERMISSION)?;
         let permission = JString::new(env, "android.permission.RECORD_AUDIO")?;
@@ -1614,12 +1626,13 @@ pub fn request_record_audio_permission_blocking() -> Result<bool, RlobKitError> 
         cancel_request();
         return Err(error);
     }
-    let result = wait_for_result(REQUEST_RECORD_AUDIO_PERMISSION)?;
+    let result = wait_for_result(code)?;
     Ok(result.result_code == RESULT_OK && has_record_audio_permission())
 }
 
 pub fn request_notification_permission_blocking() -> Result<bool, RlobKitError> {
-    begin_request(REQUEST_NOTIFICATION_PERMISSION)?;
+    let code = next_request_code(SLOT_NOTIFICATION_PERMISSION);
+    begin_request(code)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
@@ -1628,7 +1641,7 @@ pub fn request_notification_permission_blocking() -> Result<bool, RlobKitError> 
             env,
             &context,
             &dummy_target,
-            REQUEST_NOTIFICATION_PERMISSION,
+            code,
         )?;
         let key = JString::new(env, EXTRA_REQUEST_PERMISSION)?;
         let permission = JString::new(env, "android.permission.POST_NOTIFICATIONS")?;
@@ -1659,7 +1672,7 @@ pub fn request_notification_permission_blocking() -> Result<bool, RlobKitError> 
         cancel_request();
         return Err(error);
     }
-    let result = wait_for_result(REQUEST_NOTIFICATION_PERMISSION)?;
+    let result = wait_for_result(code)?;
     Ok(result.result_code == RESULT_OK)
 }
 
@@ -1694,7 +1707,8 @@ pub fn request_local_network_permission_blocking() -> Result<bool, RlobKitError>
     if has_local_network_permission() {
         return Ok(true);
     }
-    begin_request(REQUEST_LOCAL_NETWORK_PERMISSION)?;
+    let code = next_request_code(SLOT_LOCAL_NETWORK_PERMISSION);
+    begin_request(code)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
@@ -1703,7 +1717,7 @@ pub fn request_local_network_permission_blocking() -> Result<bool, RlobKitError>
             env,
             &context,
             &dummy_target,
-            REQUEST_LOCAL_NETWORK_PERMISSION,
+            code,
         )?;
         let key = JString::new(env, EXTRA_REQUEST_PERMISSION)?;
         let permission = JString::new(env, "android.permission.ACCESS_LOCAL_NETWORK")?;
@@ -1734,18 +1748,19 @@ pub fn request_local_network_permission_blocking() -> Result<bool, RlobKitError>
         cancel_request();
         return Err(error);
     }
-    let result = wait_for_result(REQUEST_LOCAL_NETWORK_PERMISSION)?;
+    let result = wait_for_result(code)?;
     Ok(result.result_code == RESULT_OK && has_local_network_permission())
 }
 
 fn request_camera_permission() -> Result<bool, RlobKitError> {
-    begin_request(REQUEST_CAMERA_PERMISSION)?;
+    let code = next_request_code(SLOT_CAMERA_PERMISSION);
+    begin_request(code)?;
     let launch_result = with_android_env(|env| {
         let context = current_context(env)?;
         let dummy_action = JString::new(env, "")?;
         let dummy_target = Intent::new(env, dummy_action)?;
         let helper_intent =
-            build_helper_launch_intent(env, &context, &dummy_target, REQUEST_CAMERA_PERMISSION)?;
+            build_helper_launch_intent(env, &context, &dummy_target, code)?;
         let key = JString::new(env, EXTRA_REQUEST_CAMERA_PERMISSION)?;
         let _ = env.call_method(
             &helper_intent,
@@ -1771,7 +1786,7 @@ fn request_camera_permission() -> Result<bool, RlobKitError> {
         cancel_request();
         return Err(error);
     }
-    let result = wait_for_result(REQUEST_CAMERA_PERMISSION)?;
+    let result = wait_for_result(code)?;
     Ok(result.result_code == RESULT_OK)
 }
 
@@ -1802,7 +1817,7 @@ pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
         )?;
         env.new_cast_global_ref::<Intent>(&intent)
     })?;
-    let result = match launch_and_wait(intent, REQUEST_CAPTURE_PHOTO) {
+    let result = match launch_and_wait(intent, next_request_code(SLOT_CAPTURE_PHOTO)) {
         Ok(result) => result,
         Err(error) => {
             let _ = with_android_env(|env| delete_capture_image(env, &uri_string));
@@ -1827,11 +1842,11 @@ pub async fn open_file_picker(
     opts: OpenFileOptions,
 ) -> Result<Option<Vec<PlatformFile>>, RlobKitError> {
     let allow_multiple = matches!(opts.mode, RlobKitMode::Multiple { .. });
-    let request_code = if allow_multiple {
-        REQUEST_OPEN_MULTI
+    let request_code = next_request_code(if allow_multiple {
+        SLOT_OPEN_MULTI
     } else {
-        REQUEST_OPEN_SINGLE
-    };
+        SLOT_OPEN_SINGLE
+    });
 
     let intent = prepare_open_document_intent(&opts, allow_multiple)?;
     let result = launch_and_wait(intent, request_code)?;
@@ -1922,7 +1937,7 @@ pub async fn open_directory_picker(
     opts: OpenDirectoryOptions,
 ) -> Result<Option<PlatformDirectory>, RlobKitError> {
     let intent = prepare_open_directory_intent(&opts)?;
-    let result = launch_and_wait(intent, REQUEST_OPEN_DIRECTORY)?;
+    let result = launch_and_wait(intent, next_request_code(SLOT_OPEN_DIRECTORY))?;
     if result.result_code != RESULT_OK {
         return Ok(None);
     }
@@ -1950,7 +1965,7 @@ pub async fn open_directory_picker(
 
 pub async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFile>, RlobKitError> {
     let intent = prepare_create_document_intent(&opts)?;
-    let result = launch_and_wait(intent, REQUEST_CREATE_DOCUMENT)?;
+    let result = launch_and_wait(intent, next_request_code(SLOT_CREATE_DOCUMENT))?;
     if result.result_code != RESULT_OK {
         if let Some(fd) = result.open_fd {
             close_raw_fd(fd);
