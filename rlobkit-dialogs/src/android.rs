@@ -87,7 +87,11 @@ struct ActivityResult {
     open_fd: Option<i32>,
 }
 
-const PENDING_STATE_ENV_KEY: &str = "RLOBKIT_PENDING_STATE_PTR";
+/// Published by the host and plugin `.so`s so both share one pending state.
+/// The value is the address of a leaked `(Mutex<PendingRequest>, Condvar)`.
+#[unsafe(no_mangle)]
+pub static RLOBKIT_PENDING_STATE: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 fn pending_state() -> &'static (Mutex<PendingRequest>, Condvar) {
     if let Some(shared) = shared_pending_state() {
@@ -97,15 +101,44 @@ fn pending_state() -> &'static (Mutex<PendingRequest>, Condvar) {
     STATE.get_or_init(|| (Mutex::new(PendingRequest::default()), Condvar::new()))
 }
 
+fn pending_state_slot() -> Option<&'static std::sync::atomic::AtomicUsize> {
+    static SLOT: OnceLock<&'static std::sync::atomic::AtomicUsize> = OnceLock::new();
+    if let Some(slot) = SLOT.get() {
+        return Some(*slot);
+    }
+    #[cfg(target_family = "unix")]
+    {
+        unsafe extern "C" {
+            fn dlsym(handle: *mut core::ffi::c_void, symbol: *const core::ffi::c_char)
+            -> *mut core::ffi::c_void;
+        }
+        // RTLD_DEFAULT is the null handle on Android.
+        let handle: *mut core::ffi::c_void = core::ptr::null_mut();
+        let name = c"RLOBKIT_PENDING_STATE";
+        // SAFETY: the symbol is exported by this crate, so a hit names a
+        // valid AtomicUsize; a miss returns null, which is handled below.
+        let found = unsafe { dlsym(handle, name.as_ptr()) };
+        if found.is_null() {
+            // Not cached: another .so may export the symbol later.
+            return None;
+        }
+        let slot = unsafe { &*(found as *const std::sync::atomic::AtomicUsize) };
+        return Some(*SLOT.get_or_init(|| slot));
+    }
+    #[cfg(not(target_family = "unix"))]
+    {
+        None
+    }
+}
+
 fn shared_pending_state() -> Option<&'static (Mutex<PendingRequest>, Condvar)> {
-    static LOOKUP: OnceLock<Option<&'static (Mutex<PendingRequest>, Condvar)>> = OnceLock::new();
-    *LOOKUP.get_or_init(|| {
-        let ptr_str = std::env::var(PENDING_STATE_ENV_KEY).ok()?;
-        let ptr = usize::from_str_radix(ptr_str.trim_start_matches("0x"), 16).ok()?;
-        // SAFETY: the pointer was set by init_shared_pending_state() which Box::leak'd
-        // the allocation, so it is valid for the lifetime of the process.
-        Some(unsafe { &*(ptr as *const (Mutex<PendingRequest>, Condvar)) })
-    })
+    let ptr = pending_state_slot()?.load(std::sync::atomic::Ordering::SeqCst);
+    if ptr == 0 {
+        return None;
+    }
+    // SAFETY: the pointer was set by init_shared_pending_state() which
+    // Box::leak'd the allocation, so it is valid for the lifetime of the process.
+    Some(unsafe { &*(ptr as *const (Mutex<PendingRequest>, Condvar)) })
 }
 
 fn saver_fd_state() -> &'static Mutex<HashMap<String, (i32, std::time::Instant)>> {
@@ -2040,24 +2073,32 @@ pub fn init() {
 }
 
 /// Allocate a shared `PendingRequest` + `Condvar` on the heap and publish
-/// its pointer in the `RLOBKIT_PENDING_STATE_PTR` env var so that both the
-/// host `.so` (yawd) and plugin `.so` (mampler) use the same state for
-/// picker result delivery.
+/// its address through the `RLOBKIT_PENDING_STATE` symbol so that both the
+/// host and plugin `.so`s use the same state for picker result delivery.
 pub fn init_shared_pending_state() {
     use std::sync::Once;
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        let state: &'static (Mutex<PendingRequest>, Condvar) = Box::leak(Box::new((
-            Mutex::new(PendingRequest::default()),
-            Condvar::new(),
-        )));
-        let ptr = state as *const _ as usize;
-        let val = format!("0x{:x}", ptr);
-        log::info!("rlobkit-dialogs: init_shared_pending_state ptr={val}");
-        // SAFETY: called once from the main thread during init, before any
-        // picker interaction.
-        unsafe {
-            std::env::set_var(PENDING_STATE_ENV_KEY, &val);
+        let Some(slot) = pending_state_slot() else {
+            log::warn!(
+                "rlobkit-dialogs: RLOBKIT_PENDING_STATE is not visible; pending state stays per-library"
+            );
+            return;
+        };
+        let state = Box::new((Mutex::new(PendingRequest::default()), Condvar::new()));
+        let ptr = &*state as *const _ as usize;
+        // Only the first library to publish owns the leaked state.
+        if slot
+            .compare_exchange(
+                0,
+                ptr,
+                std::sync::atomic::Ordering::SeqCst,
+                std::sync::atomic::Ordering::SeqCst,
+            )
+            .is_ok()
+        {
+            std::mem::forget(state);
+            log::info!("rlobkit-dialogs: init_shared_pending_state ptr=0x{ptr:x}");
         }
     });
 }
