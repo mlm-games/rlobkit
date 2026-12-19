@@ -35,9 +35,10 @@ pub struct CaptureOptions {
 impl Default for CaptureOptions {
     fn default() -> Self {
         Self {
-            album: "DCIM/Sages".to_owned(),
+            // Empty means: derive from the host app's launcher label.
+            album: String::new(),
             mime_type: "image/jpeg".to_owned(),
-            name_prefix: "sages-capture".to_owned(),
+            name_prefix: String::new(),
         }
     }
 }

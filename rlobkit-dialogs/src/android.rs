@@ -1380,11 +1380,75 @@ fn content_resolver<'a>(env: &mut Env<'a>) -> Result<JObject<'a>, JniError> {
     Ok(resolver)
 }
 
+/// The host app's display name, used for the capture album and file prefix so
+/// the shared library does not bake one app's identity in. Falls back to
+/// generic names when the label cannot be read.
+fn host_capture_names(env: &mut Env<'_>) -> (String, String) {
+    let label = (|| -> Result<String, JniError> {
+        let context = current_context(env)?;
+        let package_manager = env
+            .call_method(
+                &context,
+                jni_str!("getPackageManager"),
+                jni_sig!("()Landroid/content/pm/PackageManager;"),
+                &[],
+            )?
+            .l()?;
+        let package_name = env
+            .call_method(
+                &context,
+                jni_str!("getPackageName"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        let info = env
+            .call_method(
+                &package_manager,
+                jni_str!("getApplicationInfo"),
+                jni_sig!("(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;"),
+                &[JValue::Object(&package_name), JValue::Int(0)],
+            )?
+            .l()?;
+        let label = env
+            .call_method(
+                &package_manager,
+                jni_str!("getApplicationLabel"),
+                jni_sig!("(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;"),
+                &[JValue::Object(&info)],
+            )?
+            .l()?;
+        let text = env
+            .call_method(
+                &label,
+                jni_str!("toString"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        let text = JString::cast_local(env, text)?;
+        Ok(text.mutf8_chars(env)?.to_string())
+    })()
+    .unwrap_or_default();
+    let clean: String = label
+        .trim()
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_'))
+        .collect();
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return ("DCIM/RlobKit".to_owned(), "rlobkit-capture".to_owned());
+    }
+    let prefix = clean.to_lowercase().replace(' ', "-");
+    (format!("DCIM/{clean}"), format!("{prefix}-capture"))
+}
+
 fn capture_values<'a>(
     env: &mut Env<'a>,
     display_name: Option<&str>,
     pending: bool,
-    options: &crate::picker::CaptureOptions,
+    album: &str,
+    mime_type: &str,
 ) -> Result<JObject<'a>, JniError> {
     let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
     let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
@@ -1396,12 +1460,9 @@ fn capture_values<'a>(
         )?
         .i()?;
     if let Some(name) = display_name {
-        let mut entries = vec![
-            ("_display_name", name),
-            ("mime_type", options.mime_type.as_str()),
-        ];
+        let mut entries = vec![("_display_name", name), ("mime_type", mime_type)];
         if sdk >= 29 {
-            entries.push(("relative_path", options.album.as_str()));
+            entries.push(("relative_path", album));
         }
         for (key, value) in entries {
             let jkey = JString::new(env, key)?;
@@ -1446,9 +1507,26 @@ fn create_pending_capture_image(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis())
         .unwrap_or(0);
-    let display_name = format!("{}-{millis}.jpg", options.name_prefix);
+    let (host_album, host_prefix) = host_capture_names(env);
+    let prefix = if options.name_prefix.is_empty() {
+        host_prefix.as_str()
+    } else {
+        options.name_prefix.as_str()
+    };
+    let display_name = format!("{prefix}-{millis}.jpg");
+    let album = if options.album.is_empty() {
+        host_album.as_str()
+    } else {
+        options.album.as_str()
+    };
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, Some(&display_name), true, options)?;
+    let values = capture_values(
+        env,
+        Some(&display_name),
+        true,
+        album,
+        options.mime_type.as_str(),
+    )?;
     let media_class = env.find_class(jni_str!("android/provider/MediaStore$Images$Media"))?;
     let collection = env
         .get_static_field(
@@ -1485,7 +1563,7 @@ fn parse_uri<'a>(env: &mut Env<'a>, uri: &str) -> Result<Uri<'a>, JniError> {
 
 fn set_capture_pending(env: &mut Env<'_>, uri: &str, pending: bool) -> Result<(), JniError> {
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, None, pending, &crate::picker::CaptureOptions::default())?;
+    let values = capture_values(env, None, pending, "DCIM/RlobKit", "image/jpeg")?;
     let juri = parse_uri(env, uri)?;
     env.call_method(
         &resolver,
