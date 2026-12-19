@@ -326,8 +326,12 @@ impl PlatformDirectory {
             DirectorySource::Path(p) => PlatformFile::from_path(name, p.join(name)),
             #[cfg(target_os = "android")]
             DirectorySource::Uri(u) => {
-                let base = u.trim_end_matches('/');
-                let uri = format!("{}/{}", base, name);
+                // A tree URI is not a document: children need a document URI
+                // under the same tree (DocumentsContract.buildDocumentUriUsingTree).
+                let uri = saf_child_uri(u, name).unwrap_or_else(|| {
+                    let base = u.trim_end_matches('/');
+                    format!("{base}/{name}")
+                });
                 PlatformFile::from_uri(name, uri, None, None)
             }
         }
@@ -377,4 +381,25 @@ pub fn mime_to_extension(mime: &str) -> Option<&'static str> {
         "application/x-clap" => Some("clap"),
         _ => None,
     }
+}
+
+/// The document URI of a child of a SAF tree URI, with the document id
+/// percent-encoded the way `DocumentsContract` builds it.
+#[cfg(target_os = "android")]
+fn saf_child_uri(tree: &str, name: &str) -> Option<String> {
+    let (authority, rest) = tree.strip_prefix("content://")?.split_once("/tree/")?;
+    let tree_id = rest.split(['?', '/']).next().unwrap_or(rest);
+    if tree_id.is_empty() {
+        return None;
+    }
+    let child_id = format!("{tree_id}/{name}");
+    let mut encoded = String::with_capacity(child_id.len());
+    for byte in child_id.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+            encoded.push(byte as char);
+        } else {
+            encoded.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    Some(format!("content://{authority}/document/{encoded}"))
 }
