@@ -9,8 +9,8 @@ import android.os.Bundle;
 import android.os.Looper;
 
 public final class LocationHelper {
-    private static LocationListener listener;
-    private static LocationListener oneShotListener;
+    private static volatile LocationListener listener;
+    private static volatile LocationListener oneShotListener;
 
     private static native void nativeOnLocation(
         double latitude,

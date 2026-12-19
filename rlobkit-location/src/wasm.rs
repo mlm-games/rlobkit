@@ -148,7 +148,9 @@ impl LocationSource for WasmLocationSource {
         let pending: Arc<Mutex<Option<Completion<Result<LocationData, LocationError>>>>> =
             Arc::new(Mutex::new(Some(completion)));
         let success_pending = pending.clone();
-        let on_success = Closure::wrap(Box::new(move |value: JsValue| {
+        // `once_into_js` hands ownership to JavaScript: the callbacks are
+        // released when the browser drops them instead of leaking forever.
+        let on_success = Closure::once_into_js(Box::new(move |value: JsValue| {
             let taken = success_pending
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -156,9 +158,9 @@ impl LocationSource for WasmLocationSource {
             if let Some(completion) = taken {
                 run_completion(&completion, position_to_data(&value));
             }
-        }) as Box<dyn FnMut(JsValue)>);
+        }) as Box<dyn FnOnce(JsValue)>);
         let error_pending = pending.clone();
-        let on_error = Closure::wrap(Box::new(move |value: JsValue| {
+        let on_error = Closure::once_into_js(Box::new(move |value: JsValue| {
             let taken = error_pending
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -166,11 +168,11 @@ impl LocationSource for WasmLocationSource {
             if let Some(completion) = taken {
                 run_completion(&completion, Err(error_to_location_error(&value)));
             }
-        }) as Box<dyn FnMut(JsValue)>);
+        }) as Box<dyn FnOnce(JsValue)>);
         if geolocation
             .get_current_position_with_error_callback(
-                on_success.as_ref().unchecked_ref(),
-                Some(on_error.as_ref().unchecked_ref()),
+                on_success.unchecked_ref(),
+                Some(on_error.unchecked_ref()),
             )
             .is_err()
         {
@@ -181,10 +183,7 @@ impl LocationSource for WasmLocationSource {
             if let Some(completion) = taken {
                 run_completion(&completion, Err(LocationError::NotSupported));
             }
-            return;
         }
-        on_success.forget();
-        on_error.forget();
     }
 
     fn start_updates(&self, observer: Arc<dyn LocationObserver>) -> Result<(), LocationError> {

@@ -228,6 +228,10 @@ public final class RlobKitPickerActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            // A recreated activity must not launch the picker a second time.
+            return;
+        }
         ensureNativeLibraryLoaded();
 
         Intent launcherIntent = getIntent();
@@ -273,7 +277,12 @@ public final class RlobKitPickerActivity extends Activity {
                 finish();
                 return;
             }
-            startActivityForResult(credentialIntent, requestCode);
+            try {
+                startActivityForResult(credentialIntent, requestCode);
+            } catch (Exception e) {
+                dispatchNativeResult(requestCode, RESULT_CANCELED, null);
+                finish();
+            }
             return;
         }
 
@@ -298,13 +307,23 @@ public final class RlobKitPickerActivity extends Activity {
             return;
         }
 
-        startActivityForResult(targetIntent, requestCode);
+        try {
+            startActivityForResult(targetIntent, requestCode);
+        } catch (Exception e) {
+            dispatchNativeResult(requestCode, RESULT_CANCELED, null);
+            finish();
+        }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        boolean granted = grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        boolean granted = false;
+        for (int result : grantResults) {
+            if (result == PackageManager.PERMISSION_GRANTED) {
+                granted = true;
+                break;
+            }
+        }
         dispatchNativeResult(requestCode, granted ? RESULT_OK : RESULT_CANCELED, null);
         setResult(RESULT_CANCELED);
         finish();

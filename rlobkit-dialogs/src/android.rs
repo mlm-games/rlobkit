@@ -144,7 +144,19 @@ fn stash_writable_fd_for_uri(uri: &str, fd: i32) {
 }
 
 pub fn take_writable_fd_for_uri(uri: &str) -> Option<i32> {
-    saver_fd_state().lock().ok()?.remove(uri).map(|(fd, _)| fd)
+    let mut map = saver_fd_state().lock().ok()?;
+    let now = std::time::Instant::now();
+    let stale: Vec<String> = map
+        .iter()
+        .filter(|(_, (_, at))| now.duration_since(*at) > SAVER_FD_TTL)
+        .map(|(key, _)| key.clone())
+        .collect();
+    for key in stale {
+        if let Some((fd, _)) = map.remove(&key) {
+            close_raw_fd(fd);
+        }
+    }
+    map.remove(uri).map(|(fd, _)| fd)
 }
 
 fn map_jni_error(error: JniError) -> RlobKitError {

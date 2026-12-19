@@ -122,9 +122,13 @@ public final class LiveLocationForegroundService extends Service {
             return;
         }
         dispatchLastKnownLocationOnce();
-        handlerThread = new HandlerThread("LiveLocationUpdates");
-        handlerThread.start();
-        String[] providers = {"fused", LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER};
+        if (handlerThread == null) {
+            handlerThread = new HandlerThread("LiveLocationUpdates");
+            handlerThread.start();
+        }
+        // Register every provider that accepts: GPS alone leaves no updates
+        // indoors, and there is no "fused" provider on a plain LocationManager.
+        String[] providers = {LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER};
         for (String provider : providers) {
             try {
                 locationManager.requestLocationUpdates(
@@ -133,7 +137,6 @@ public final class LiveLocationForegroundService extends Service {
                     MIN_DISTANCE_M,
                     locationListener,
                     handlerThread.getLooper());
-                return;
             } catch (Exception ignored) {
             }
         }
@@ -190,13 +193,13 @@ public final class LiveLocationForegroundService extends Service {
 
     @Override
     public void onDestroy() {
-        if (handlerThread != null) {
-            if (hasLocationPermission() && locationManager != null) {
-                try {
-                    locationManager.removeUpdates(locationListener);
-                } catch (Exception ignored) {
-                }
+        if (locationManager != null) {
+            try {
+                locationManager.removeUpdates(locationListener);
+            } catch (Exception ignored) {
             }
+        }
+        if (handlerThread != null) {
             handlerThread.quitSafely();
             handlerThread = null;
         }
