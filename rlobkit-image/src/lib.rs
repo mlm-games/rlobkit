@@ -7,6 +7,7 @@ use std::io::Cursor;
 
 #[derive(Debug, Clone)]
 pub struct CompressOptions {
+    /// Encoder quality, JPEG only: PNG and WebP go through their lossless encoders.
     pub quality: u8,
     pub max_width: u32,
     pub max_height: u32,
