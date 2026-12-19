@@ -30,3 +30,8 @@ web-sys = { version = "0.3.105", features = ["Document", "Geolocation", "Navigat
 
 [package.metadata.android.cargo_rapk]
 java_sources = "android"
+
+[[package.metadata.android.cargo_rapk.services]]
+name = "rust.rlobkit.LiveLocationForegroundService"
+exported = false
+foreground_service_type = "location"

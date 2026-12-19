@@ -1327,12 +1327,19 @@ fn capture_values<'a>(
 ) -> Result<JObject<'a>, JniError> {
     let values_class = env.find_class(jni_str!("android/content/ContentValues"))?;
     let values = env.new_object(values_class, jni_sig!("()V"), &[])?;
+    let sdk = env
+        .get_static_field(
+            jni_str!("android/os/Build$VERSION"),
+            jni_str!("SDK_INT"),
+            jni_sig!("I"),
+        )?
+        .i()?;
     if let Some(name) = display_name {
-        for (key, value) in [
-            ("_display_name", name),
-            ("mime_type", "image/jpeg"),
-            ("relative_path", "DCIM/Sages"),
-        ] {
+        let mut entries = vec![("_display_name", name), ("mime_type", "image/jpeg")];
+        if sdk >= 29 {
+            entries.push(("relative_path", "DCIM/Sages"));
+        }
+        for (key, value) in entries {
             let jkey = JString::new(env, key)?;
             let jvalue = JString::new(env, value)?;
             env.call_method(
@@ -1352,16 +1359,18 @@ fn capture_values<'a>(
             &[JValue::Int(if pending { 1 } else { 0 })],
         )?
         .l()?;
-    let pending_key = JString::new(env, "is_pending")?;
-    env.call_method(
-        &values,
-        jni_str!("put"),
-        jni_sig!("(Ljava/lang/String;Ljava/lang/Integer;)V"),
-        &[
-            JValue::Object(&pending_key.into()),
-            JValue::Object(&pending_value),
-        ],
-    )?;
+    if sdk >= 29 {
+        let pending_key = JString::new(env, "is_pending")?;
+        env.call_method(
+            &values,
+            jni_str!("put"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/Integer;)V"),
+            &[
+                JValue::Object(&pending_key.into()),
+                JValue::Object(&pending_value),
+            ],
+        )?;
+    }
     Ok(values)
 }
 
