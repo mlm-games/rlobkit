@@ -1930,24 +1930,29 @@ fn resolve_saf_tree_to_path(uri_str: &str) -> Option<PathBuf> {
             Ok(jstr.mutf8_chars(env)?.to_string())
         })
         .ok()?;
-        return Some(PathBuf::from(external).join(rest));
+        let path = PathBuf::from(external).join(rest);
+        // Scoped storage can deny the raw path; keep the URI then.
+        return std::fs::metadata(&path)
+            .map(|meta| meta.is_dir())
+            .unwrap_or(false)
+            .then_some(path);
     }
     None
 }
 
 fn percent_decode(s: &str) -> Option<String> {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars();
-    while let Some(c) = chars.next() {
-        if c == '%' {
-            let hi = chars.next()?.to_digit(16)?;
-            let lo = chars.next()?.to_digit(16)?;
-            out.push(char::from((hi * 16 + lo) as u8));
+    let mut out: Vec<u8> = Vec::with_capacity(s.len());
+    let mut bytes = s.bytes();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let hi = (bytes.next()? as char).to_digit(16)?;
+            let lo = (bytes.next()? as char).to_digit(16)?;
+            out.push((hi * 16 + lo) as u8);
         } else {
-            out.push(c);
+            out.push(byte);
         }
     }
-    Some(out)
+    String::from_utf8(out).ok()
 }
 
 pub async fn open_directory_picker(
