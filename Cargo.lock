@@ -1143,6 +1143,7 @@ dependencies = [
  "js-sys",
  "log",
  "ndk-context",
+ "rlobkit-dialogs",
  "robius-location",
  "wasm-bindgen",
  "web-sys",
