@@ -150,7 +150,7 @@ impl LocationSource for DesktopLocationSource {
     }
 
     fn has_permission(&self) -> bool {
-        false
+        true
     }
 
     fn request_permission(self: Arc<Self>, completion: Completion<bool>) {

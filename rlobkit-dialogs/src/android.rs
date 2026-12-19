@@ -1105,18 +1105,21 @@ pub fn write_file_from_path(target: &PlatformFile, source_path: &Path) -> Result
             sig: format!("{}: {e}", source_path.display()),
         })?;
         let mut buf = [0u8; 64 * 1024];
-        loop {
-            let n = file.read(&mut buf).map_err(|e| JniError::MethodNotFound {
-                name: "File.read".into(),
-                sig: e.to_string(),
-            })?;
-            if n == 0 {
-                break;
+        let copied = (|| -> Result<(), JniError> {
+            loop {
+                let n = file.read(&mut buf).map_err(|e| JniError::MethodNotFound {
+                    name: "File.read".into(),
+                    sig: e.to_string(),
+                })?;
+                if n == 0 {
+                    break;
+                }
+                write_bytes_to_output_stream(env, &out_stream, &buf[..n])?;
             }
-            write_bytes_to_output_stream(env, &out_stream, &buf[..n])?;
-        }
-        flush_and_close_output_stream(env, &out_stream)?;
-        Ok(())
+            Ok(())
+        })();
+        let closed = flush_and_close_output_stream(env, &out_stream);
+        copied.and(closed)
     })
 }
 
@@ -1254,9 +1257,9 @@ fn android_write_bytes(uri: &str, data: &[u8]) -> Result<(), RlobKitError> {
     }
     with_android_env(|env| {
         let out_stream = open_output_stream_for_uri(env, uri)?;
-        write_bytes_to_output_stream(env, &out_stream, data)?;
-        flush_and_close_output_stream(env, &out_stream)?;
-        Ok(())
+        let written = write_bytes_to_output_stream(env, &out_stream, data);
+        let closed = flush_and_close_output_stream(env, &out_stream);
+        written.and(closed)
     })
 }
 
@@ -1272,6 +1275,7 @@ fn uris_from_result(result: ActivityResult, allow_multiple: bool) -> Vec<String>
             .data_uri
             .into_iter()
             .chain(result.clip_uris.into_iter().take(1))
+            .take(1)
             .collect()
     }
 }
@@ -1341,7 +1345,7 @@ fn create_pending_capture_image(env: &mut Env<'_>) -> Result<(String, String), J
         .unwrap_or(0);
     let display_name = format!("sages-capture-{millis}.jpg");
     let resolver = content_resolver(env)?;
-    let values = capture_values(env, Some(&display_name), false)?;
+    let values = capture_values(env, Some(&display_name), true)?;
     let media_class = env.find_class(jni_str!("android/provider/MediaStore$Images$Media"))?;
     let collection = env
         .get_static_field(
@@ -1762,7 +1766,13 @@ pub async fn capture_photo() -> Result<Option<PlatformFile>, RlobKitError> {
         )?;
         env.new_cast_global_ref::<Intent>(&intent)
     })?;
-    let result = launch_and_wait(intent, REQUEST_CAPTURE_PHOTO)?;
+    let result = match launch_and_wait(intent, REQUEST_CAPTURE_PHOTO) {
+        Ok(result) => result,
+        Err(error) => {
+            let _ = with_android_env(|env| delete_capture_image(env, &uri_string));
+            return Err(error);
+        }
+    };
     if result.result_code != RESULT_OK {
         let _ = with_android_env(|env| delete_capture_image(env, &uri_string));
         return Ok(None);
@@ -1939,11 +1949,8 @@ pub async fn open_file_saver(opts: SaveFileOptions) -> Result<Option<PlatformFil
         .suggested_name
         .clone()
         .unwrap_or_else(|| "untitled".to_string());
-    let name = uri
-        .rsplit('/')
-        .next()
-        .map(|s| s.to_string())
-        .filter(|s| !s.is_empty())
+    let name = resolve_display_name(&uri)
+        .filter(|name| !name.is_empty())
         .unwrap_or(suggested);
     let mime_type = resolve_mime_type(&uri);
     Ok(Some(PlatformFile::from_uri(name, uri, None, mime_type)))

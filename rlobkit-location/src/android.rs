@@ -180,13 +180,18 @@ fn last_known() -> Result<Option<LocationData>, LocationError> {
         let values = JDoubleArray::cast_local(env, result)?;
         let elements = unsafe { values.get_elements(env, jni::elements::ReleaseMode::NoCopyBack)? };
         let get = |index: usize| elements.get(index).copied().unwrap_or(f64::NAN);
+        let latitude = get(0);
+        let longitude = get(1);
+        if !latitude.is_finite() || !longitude.is_finite() {
+            return Ok(None);
+        }
         let accuracy = get(2);
         let altitude = get(3);
         let speed = get(4);
         let bearing = get(5);
         Ok(Some(LocationData {
-            latitude: get(0),
-            longitude: get(1),
+            latitude,
+            longitude,
             accuracy: (!accuracy.is_nan()).then_some(accuracy as f32),
             altitude: (!altitude.is_nan()).then_some(altitude),
             speed: (!speed.is_nan()).then_some(speed as f32),
