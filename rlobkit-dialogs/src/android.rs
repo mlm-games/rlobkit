@@ -2294,16 +2294,20 @@ pub fn on_activity_result_from_intent(
     let grant_flags = intent.get_flags(env).map_err(map_jni_error)?;
     let open_fd_key = JString::new(env, EXTRA_OPEN_FD).map_err(map_jni_error)?;
     let open_fd_key_obj: JObject<'_> = open_fd_key.into();
-    let open_fd = env
-        .call_method(
-            &intent,
-            jni_str!("getIntExtra"),
-            jni_sig!("(Ljava/lang/String;I)I"),
-            &[JValue::Object(&open_fd_key_obj), JValue::Int(-1)],
-        )
-        .ok()
-        .and_then(|v| v.i().ok())
-        .filter(|v| *v >= 0);
+    let open_fd = match env.call_method(
+        &intent,
+        jni_str!("getIntExtra"),
+        jni_sig!("(Ljava/lang/String;I)I"),
+        &[JValue::Object(&open_fd_key_obj), JValue::Int(-1)],
+    ) {
+        Ok(value) => value.i().ok().filter(|value| *value >= 0),
+        Err(error) => {
+            // Leave no pending Java exception for the calls that follow.
+            let _ = env.exception_catch();
+            log::warn!("rlobkit-dialogs: could not read the saved fd: {error}");
+            None
+        }
+    };
     log::info!(
         "rlobkit-dialogs: result intent flags=0x{:x} request={request_code} open_fd={}",
         grant_flags,
