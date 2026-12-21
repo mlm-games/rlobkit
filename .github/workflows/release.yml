@@ -22,7 +22,15 @@ on:
           - major
 
 jobs:
+  check-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-linux-android
+      - run: cargo check --locked -p rlobkit-app-events --features jni-bridge --target aarch64-linux-android
+
   release:
+    needs: check-android
     uses: mlm-games/ci/.github/workflows/crate-publish.yml@main
     with:
       bump-type: ${{ inputs.bump_type }}

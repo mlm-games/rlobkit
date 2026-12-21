@@ -144,7 +144,6 @@ pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativeEdgeToEdge(
     i32::from(system_bars::edge_to_edge().to_wire())
 }
 
-/// Called by `RlobKitMainActivity` when Picture-in-Picture mode changes.
 /// Called by `NotificationActionReceiver` when the user acts on a room
 /// notification.
 #[unsafe(no_mangle)]
@@ -159,16 +158,18 @@ pub extern "system" fn Java_rust_rlobkit_NotificationActionBridge_nativeNotifica
         let action = action.try_to_string(env)?;
         crate::notifications::dispatch_notification_action(&room_id, &action);
         Ok(())
-    });
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Called by `RlobKitMainActivity` when Picture-in-Picture mode changes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativePipChanged(
     _env: EnvUnowned,
     _this: jobject,
     active: jboolean,
 ) {
-    crate::pip::set_active(active != 0);
+    crate::pip::set_active(active);
 }
 
 /// Called by `RlobKitMainActivity`'s `OnApplyWindowInsetsListener`.
