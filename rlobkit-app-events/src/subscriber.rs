@@ -26,10 +26,13 @@ impl<T: Copy + Send + 'static> Subscriber<T> {
     /// Clone the callback out before invoking it: the callback runs on the JNI
     /// thread and may re-enter this module (reading the cached value, or
     /// replacing itself), which would deadlock on the lock.
-    pub(crate) fn notify(&self, value: T) {
+    pub(crate) fn notify(&self, value: T) -> bool {
         let cb = { lock(&self.slot).clone() };
         if let Some(cb) = cb {
             cb(value);
+            true
+        } else {
+            false
         }
     }
 }

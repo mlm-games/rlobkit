@@ -270,10 +270,10 @@ object NotificationHelper {
                     val cls = Class.forName(bubbleClassName)
                     val bubbleIntent = Intent(ctx, cls).setAction(Intent.ACTION_VIEW)
                     if (deepLink.isNotEmpty()) bubbleIntent.data = Uri.parse(deepLink)
-                    bubbleIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                    bubbleIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                     val pending = PendingIntent.getActivity(
                         ctx,
-                        tag.hashCode(),
+                        tag.hashCode() xor 0x2b2b,
                         bubbleIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
                     )

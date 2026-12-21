@@ -258,8 +258,8 @@ pub extern "system" fn Java_rust_rlobkit_UnifiedPushReceiver_nativeOnMessage(
         }
         Ok::<(), jni::errors::Error>(())
     });
-    MESSAGE_SUBSCRIBER.notify(());
-    if handled {
+    let legacy = MESSAGE_SUBSCRIBER.notify(());
+    if handled || legacy {
         jni::sys::JNI_TRUE
     } else {
         jni::sys::JNI_FALSE

@@ -23,7 +23,8 @@ object PushFallback {
                 .ifEmpty { notification.optString("sender") }
             val content = root.optJSONObject("content")
             val body = content?.optString("body").orEmpty()
-            val title = roomName.ifEmpty { sender }.ifEmpty { "Sages" }
+            val appName = ctx.applicationInfo.loadLabel(ctx.packageManager).toString()
+            val title = roomName.ifEmpty { sender }.ifEmpty { appName }
             NotificationHelper.postConversation(
                 ctx,
                 roomId,

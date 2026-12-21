@@ -62,7 +62,7 @@ import java.lang.ref.WeakReference
  *   exported = true
  *   launch_mode = "singleTask"
  */
-open class RlobKitMainActivity : NativeActivity() {
+class RlobKitMainActivity : NativeActivity() {
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
     private var backCallback: OnBackInvokedCallback? = null
     private var backHandled = false
