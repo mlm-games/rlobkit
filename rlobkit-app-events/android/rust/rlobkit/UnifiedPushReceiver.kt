@@ -9,10 +9,14 @@ import org.unifiedpush.android.connector.data.PushMessage
 class UnifiedPushReceiver : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
         RlobKitMainActivity.ensureNativeLibrary(applicationContext)
-        try {
+        val handled = try {
             nativeOnMessage(message.content)
         } catch (t: Throwable) {
             Log.w(TAG, "onMessage callback failed", t)
+            false
+        }
+        if (!handled) {
+            PushFallback.post(applicationContext, message.content)
         }
     }
 
@@ -38,7 +42,7 @@ class UnifiedPushReceiver : PushService() {
         Log.i(TAG, "unregistered for $instance")
     }
 
-    private external fun nativeOnMessage(message: ByteArray)
+    private external fun nativeOnMessage(message: ByteArray): Boolean
 
     private external fun nativeOnEndpoint(endpoint: String)
 

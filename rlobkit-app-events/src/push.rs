@@ -239,8 +239,9 @@ pub extern "system" fn Java_rust_rlobkit_UnifiedPushReceiver_nativeOnMessage(
     mut env: jni::EnvUnowned,
     _this: jni::sys::jobject,
     message: jni::sys::jbyteArray,
-) {
+) -> jni::sys::jboolean {
     use jni::objects::JByteArray;
+    let mut handled = false;
     let _ = env.with_env(|env| {
         if !message.is_null() {
             let array = unsafe { JByteArray::from_raw(env, message) };
@@ -252,11 +253,17 @@ pub extern "system" fn Java_rust_rlobkit_UnifiedPushReceiver_nativeOnMessage(
                 .clone();
             if let Some(callback) = callback {
                 callback(payload);
+                handled = true;
             }
         }
         Ok::<(), jni::errors::Error>(())
     });
     MESSAGE_SUBSCRIBER.notify(());
+    if handled {
+        jni::sys::JNI_TRUE
+    } else {
+        jni::sys::JNI_FALSE
+    }
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
