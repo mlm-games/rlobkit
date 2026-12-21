@@ -12,6 +12,7 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
+import androidx.core.app.NotificationCompat
 
 object NotificationHelper {
     private const val CHANNEL_ID = "messages"
@@ -205,19 +206,25 @@ object NotificationHelper {
             val existing = mgr.activeNotifications.firstOrNull {
                 it.tag == tag && it.id == NOTIFICATION_ID
             }
+            // The platform extractor is a hidden API; the compat one is
+            // public and reads the same extras.
             val previousStyle = existing?.let {
                 try {
-                    Notification.MessagingStyle.extractMessagingStyleFromNotification(
-                        it.notification
-                    )
+                    NotificationCompat.MessagingStyle
+                        .extractMessagingStyleFromNotification(it.notification)
                 } catch (t: Throwable) {
                     null
                 }
             }
-            val style = previousStyle
-                ?: Notification.MessagingStyle(self)
-                    .setConversationTitle(title)
-                    .setGroupConversation(true)
+            val style = Notification.MessagingStyle(self)
+                .setConversationTitle(title)
+                .setGroupConversation(true)
+            previousStyle?.messages?.forEach { message ->
+                val senderPerson = message.person?.let { person ->
+                    Person.Builder().setName(person.name).build()
+                } ?: self
+                style.addMessage(message.text ?: "", message.timestamp, senderPerson)
+            }
             style.addMessage(body, System.currentTimeMillis(), sender)
 
             val builder = Notification.Builder(ctx, CHANNEL_ID)
