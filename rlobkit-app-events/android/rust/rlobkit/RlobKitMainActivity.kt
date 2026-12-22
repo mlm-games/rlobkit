@@ -79,6 +79,7 @@ class RlobKitMainActivity : NativeActivity() {
         super.onCreate(savedInstanceState)
         liveActivities.add(WeakReference(this))
         current = liveActivities.last()
+        applyScreenSecurity()
         RlobKitIntentBridge.capture(intent, contentResolver, filesDir)
         loadLibraryForJni()
         setupWindowInsetsListener()
@@ -91,7 +92,16 @@ class RlobKitMainActivity : NativeActivity() {
 
     override fun onResume() {
         super.onResume()
+        applyScreenSecurity()
         applySystemBars()
+    }
+
+    private fun applyScreenSecurity() {
+        val flag = WindowManager.LayoutParams.FLAG_SECURE
+        val secure = screenSecurity || secureOverlay
+        if ((window.attributes.flags and flag != 0) != secure) {
+            window.setFlags(if (secure) flag else 0, flag)
+        }
     }
 
     override fun onDestroy() {
@@ -679,17 +689,25 @@ class RlobKitMainActivity : NativeActivity() {
             splashKeepOnScreen = keep
         }
 
-        /** JNI-callable: toggles FLAG_SECURE on the main window. */
-        @JvmStatic
-        fun setSecureFlag(secure: Boolean) {
+        @Volatile
+        private var screenSecurity = false
+
+        @Volatile
+        private var secureOverlay = false
+
+        private fun refreshScreenSecurity() {
             val activity = current?.get() ?: return
             activity.runOnUiThread {
-                if (secure) {
-                    activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                } else {
-                    activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                for (ref in liveActivities) {
+                    ref.get()?.applyScreenSecurity()
                 }
             }
+        }
+
+        @JvmStatic
+        fun setSecureFlag(secure: Boolean) {
+            secureOverlay = secure
+            refreshScreenSecurity()
         }
 
         /** JNI-callable from any thread; the View tree is only read on the UI thread. */
@@ -937,25 +955,10 @@ class RlobKitMainActivity : NativeActivity() {
             }
         }
 
-        /**
-         * Blocks screenshots, screen recording and the app-switcher preview
-         * while enabled. Callable from any thread; a call before the
-         * Activity exists is a no-op.
-         */
         @JvmStatic
         fun setScreenSecurity(enabled: Boolean) {
-            val activity = current?.get() ?: return
-            activity.runOnUiThread {
-                try {
-                    if (enabled) {
-                        activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    } else {
-                        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "setScreenSecurity failed", e)
-                }
-            }
+            screenSecurity = enabled
+            refreshScreenSecurity()
         }
 
         @Suppress("DEPRECATION")
