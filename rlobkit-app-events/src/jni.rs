@@ -420,9 +420,18 @@ pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceCreat
     mut env: jni::EnvUnowned,
     _this: jobject,
     surface: jobject,
+    intent_data: jobject,
 ) -> jboolean {
     let created = env
-        .with_env(|env| Ok::<_, jni::errors::Error>(crate::bubble::surface_created(env, surface)))
+        .with_env(|env| -> jni::errors::Result<bool> {
+            let data = if intent_data.is_null() {
+                String::new()
+            } else {
+                let s = unsafe { jni::objects::JString::from_raw(env, intent_data) };
+                s.try_to_string(env)?
+            };
+            Ok(crate::bubble::surface_created(env, surface, data))
+        })
         .resolve::<ThrowRuntimeExAndDefault>();
     if created {
         jni::sys::JNI_TRUE

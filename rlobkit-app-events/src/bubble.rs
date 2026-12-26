@@ -2,12 +2,22 @@ use crate::subscriber::Subscriber;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum BubbleEvent {
-    Created { native_window: usize },
-    Changed { width: u32, height: u32 },
+    Created {
+        native_window: usize,
+        intent_data: String,
+    },
+    Changed {
+        width: u32,
+        height: u32,
+    },
     Destroyed,
-    Touch { action: i32, x: f32, y: f32 },
+    Touch {
+        action: i32,
+        x: f32,
+        y: f32,
+    },
 }
 
 static SUBSCRIBER: Subscriber<BubbleEvent> = Subscriber::new();
@@ -23,7 +33,11 @@ pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'stati
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
-pub(crate) fn surface_created(env: &mut jni::Env<'_>, surface: jni::sys::jobject) -> bool {
+pub(crate) fn surface_created(
+    env: &mut jni::Env<'_>,
+    surface: jni::sys::jobject,
+    intent_data: String,
+) -> bool {
     let ptr =
         unsafe { ANativeWindow_fromSurface(env.get_raw() as *mut c_void, surface as *mut c_void) };
     if ptr.is_null() {
@@ -35,6 +49,7 @@ pub(crate) fn surface_created(env: &mut jni::Env<'_>, surface: jni::sys::jobject
     }
     SUBSCRIBER.notify(BubbleEvent::Created {
         native_window: ptr as usize,
+        intent_data,
     });
     true
 }
@@ -44,10 +59,7 @@ pub(crate) fn surface_changed(width: u32, height: u32) {
 }
 
 pub(crate) fn surface_destroyed() {
-    let ptr = ACTIVE_WINDOW.swap(0, Ordering::AcqRel);
-    if ptr != 0 {
-        unsafe { ANativeWindow_release(ptr as *mut c_void) };
-    }
+    ACTIVE_WINDOW.store(0, Ordering::Release);
     SUBSCRIBER.notify(BubbleEvent::Destroyed);
 }
 

@@ -22,7 +22,7 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        runCatching { nativeBubbleSurfaceCreated(holder.surface) }
+        runCatching { nativeBubbleSurfaceCreated(holder.surface, intent?.dataString) }
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -38,7 +38,10 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
         return true
     }
 
-    private external fun nativeBubbleSurfaceCreated(surface: android.view.Surface): Boolean
+    private external fun nativeBubbleSurfaceCreated(
+        surface: android.view.Surface,
+        intentData: String?,
+    ): Boolean
     private external fun nativeBubbleSurfaceChanged(width: Int, height: Int)
     private external fun nativeBubbleSurfaceDestroyed()
     private external fun nativeBubbleTouch(action: Int, x: Float, y: Float)
