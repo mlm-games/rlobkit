@@ -33,7 +33,7 @@ use crate::memory::MemoryPressure;
 use crate::system_bars;
 use crate::theme::ThemeColors;
 use jni::objects::JByteArray;
-use jni::sys::{jboolean, jbyteArray, jfloat, jint, jobject};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jobject, jsize};
 use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 
 /// Wire encoding shared with the Kotlin `RlobKitMainActivity`. It lives here
@@ -412,4 +412,49 @@ pub unsafe fn decode_and_push_intent(env: &mut jni::EnvUnowned, data: jbyteArray
         Ok::<_, jni::errors::Error>(())
     })
     .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceCreated(
+    mut env: jni::EnvUnowned,
+    _this: jobject,
+    surface: jobject,
+) -> jboolean {
+    let created = env
+        .with_env(|env| Ok(crate::bubble::surface_created(env, surface)))
+        .unwrap_or(false);
+    jni::sys::JNI_TRUE * jboolean::from(created)
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceChanged(
+    _env: jni::EnvUnowned,
+    _this: jobject,
+    width: jint,
+    height: jint,
+) {
+    crate::bubble::surface_changed(width.max(0) as u32, height.max(0) as u32);
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceDestroyed(
+    _env: jni::EnvUnowned,
+    _this: jobject,
+) {
+    crate::bubble::surface_destroyed();
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleTouch(
+    _env: jni::EnvUnowned,
+    _this: jobject,
+    action: jint,
+    x: jfloat,
+    y: jfloat,
+) {
+    crate::bubble::touch(action, x, y);
 }

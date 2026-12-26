@@ -62,15 +62,17 @@
 //! ```
 
 pub mod back;
+#[cfg(target_os = "android")]
+pub mod bubble;
 pub mod insets;
 pub mod intents;
 pub mod memory;
 pub mod notifications;
+pub mod pip;
 pub mod push;
+pub mod screen;
 pub mod splash;
 pub mod system_bars;
-pub mod pip;
-pub mod screen;
 pub mod theme;
 pub mod vibrator;
 
