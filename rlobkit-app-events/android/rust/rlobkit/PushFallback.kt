@@ -15,13 +15,16 @@ object PushFallback {
     fun post(ctx: Context, raw: ByteArray) {
         try {
             val root = JSONObject(String(raw, Charsets.UTF_8))
-            val notification = root.optJSONObject("notification") ?: return
-            val roomId = notification.optString("room_id")
+            val notification = root.optJSONObject("notification") ?: root
+            val roomId = notification.optString("room_id").ifEmpty { root.optString("room_id") }
             if (roomId.isEmpty()) return
             val roomName = notification.optString("room_name")
+                .ifEmpty { root.optString("room_name") }
             val sender = notification.optString("sender_display_name")
                 .ifEmpty { notification.optString("sender") }
-            val content = root.optJSONObject("content")
+                .ifEmpty { root.optString("sender_display_name") }
+                .ifEmpty { root.optString("sender") }
+            val content = notification.optJSONObject("content") ?: root.optJSONObject("content")
             val body = content?.optString("body").orEmpty()
             val appName = ctx.applicationInfo.loadLabel(ctx.packageManager).toString()
             val title = roomName.ifEmpty { sender }.ifEmpty { appName }
