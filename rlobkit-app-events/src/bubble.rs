@@ -13,12 +13,12 @@ static SUBSCRIBER: Subscriber<BubbleEvent> = Subscriber::new();
 static ACTIVE_WINDOW: Mutex<Option<ndk::native_window::NativeWindow>> = Mutex::new(None);
 
 pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'static) {
-    SUBSCRIBER.set(move |event| callback(*event));
+    SUBSCRIBER.set(callback);
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 pub(crate) fn surface_created(env: &mut jni::Env<'_>, surface: jni::sys::jobject) -> bool {
-    let window = unsafe { ndk::native_window::NativeWindow::from_surface(env.as_raw(), surface) };
+    let window = unsafe { ndk::native_window::NativeWindow::from_surface(env.get_raw(), surface) };
     let Some(window) = window else {
         return false;
     };

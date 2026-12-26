@@ -33,7 +33,7 @@ use crate::memory::MemoryPressure;
 use crate::system_bars;
 use crate::theme::ThemeColors;
 use jni::objects::JByteArray;
-use jni::sys::{jboolean, jbyteArray, jfloat, jint, jobject, jsize};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jobject};
 use jni::{EnvUnowned, errors::ThrowRuntimeExAndDefault};
 
 /// Wire encoding shared with the Kotlin `RlobKitMainActivity`. It lives here
@@ -423,8 +423,13 @@ pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceCreat
 ) -> jboolean {
     let created = env
         .with_env(|env| Ok(crate::bubble::surface_created(env, surface)))
+        .resolve::<ThrowRuntimeExAndDefault>()
         .unwrap_or(false);
-    jni::sys::JNI_TRUE * jboolean::from(created)
+    if created {
+        jni::sys::JNI_TRUE
+    } else {
+        jni::sys::JNI_FALSE
+    }
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
