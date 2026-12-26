@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -254,6 +255,28 @@ object NotificationHelper {
                     "Mark read",
                     PendingIntent.getBroadcast(ctx, tag.hashCode(), markReadIntent, actionFlags),
                 ).build()
+            )
+            val replyIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ACTION_REPLY
+                putExtra(NotificationActionReceiver.EXTRA_ROOM_ID, tag)
+            }
+            val replyPending = PendingIntent.getBroadcast(
+                ctx,
+                tag.hashCode() + 2,
+                replyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
+            val remoteInput = RemoteInput.Builder(NotificationActionReceiver.KEY_TEXT_REPLY)
+                .setLabel("Reply")
+                .build()
+            builder.addAction(
+                Notification.Action.Builder(
+                    Icon.createWithResource(ctx, smallRes),
+                    "Reply",
+                    replyPending,
+                )
+                    .addRemoteInput(remoteInput)
+                    .build()
             )
             val dismissIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {
                 action = NotificationActionReceiver.ACTION_DISMISS

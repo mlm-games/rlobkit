@@ -46,7 +46,8 @@ pub(crate) fn surface_created(
     if previous != 0 {
         unsafe { ANativeWindow_release(previous as *mut c_void) };
     }
-    *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = intent_data;
+    *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = intent_data.clone();
+    log::info!("bubble surface created: window={ptr:p} intent={intent_data}");
     SUBSCRIBER.notify(BubbleEvent::Created {
         native_window: ptr as usize,
     });
@@ -54,14 +55,17 @@ pub(crate) fn surface_created(
 }
 
 pub(crate) fn surface_changed(width: u32, height: u32) {
+    log::info!("bubble surface changed: {width}x{height}");
     SUBSCRIBER.notify(BubbleEvent::Changed { width, height });
 }
 
 pub(crate) fn surface_destroyed() {
+    log::info!("bubble surface destroyed");
     ACTIVE_WINDOW.store(0, Ordering::Release);
     SUBSCRIBER.notify(BubbleEvent::Destroyed);
 }
 
 pub(crate) fn touch(action: i32, x: f32, y: f32) {
+    log::debug!("bubble touch: action={action} x={x} y={y}");
     SUBSCRIBER.notify(BubbleEvent::Touch { action, x, y });
 }

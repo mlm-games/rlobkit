@@ -237,12 +237,28 @@ pub fn post_conversation_with_image(
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     post_conversation_with_image_impl(
-        title, sender, body, room_id, deep_link, bubble_class, vibrate, number, image,
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+        image,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
         let _ = (
-            title, sender, body, room_id, deep_link, bubble_class, vibrate, number, image,
+            title,
+            sender,
+            body,
+            room_id,
+            deep_link,
+            bubble_class,
+            vibrate,
+            number,
+            image,
         );
     }
 }
@@ -399,8 +415,9 @@ pub enum NotificationAction {
 
 type ActionHandler = dyn Fn(&str, NotificationAction) + Send + Sync;
 
-static ACTION_HANDLER: std::sync::OnceLock<std::sync::Mutex<Option<std::sync::Arc<ActionHandler>>>> =
-    std::sync::OnceLock::new();
+static ACTION_HANDLER: std::sync::OnceLock<
+    std::sync::Mutex<Option<std::sync::Arc<ActionHandler>>>,
+> = std::sync::OnceLock::new();
 
 /// Register what notification actions should do with the room id. The handler
 /// runs on the thread that delivers the Android broadcast.
@@ -408,8 +425,7 @@ pub fn set_on_notification_action(
     handler: impl Fn(&str, NotificationAction) + Send + Sync + 'static,
 ) {
     let slot = ACTION_HANDLER.get_or_init(|| std::sync::Mutex::new(None));
-    *slot.lock().unwrap_or_else(|error| error.into_inner()) =
-        Some(std::sync::Arc::new(handler));
+    *slot.lock().unwrap_or_else(|error| error.into_inner()) = Some(std::sync::Arc::new(handler));
 }
 
 /// Called by the Android action receiver with the intent's action string.
@@ -502,4 +518,15 @@ fn cancel_call_impl(room_id: &str) {
     if let Err(error) = result {
         log::warn!("rlobkit_app_events::notifications: cancel call failed: {error}");
     }
+}
+
+static REPLY_SUBSCRIBER: crate::subscriber::Subscriber<(String, String)> =
+    crate::subscriber::Subscriber::new();
+
+pub fn set_on_notification_reply(callback: impl Fn(String, String) + Send + Sync + 'static) {
+    REPLY_SUBSCRIBER.set(callback);
+}
+
+pub fn dispatch_notification_reply(room_id: &str, text: &str) {
+    REPLY_SUBSCRIBER.notify((room_id.to_owned(), text.to_owned()));
 }

@@ -162,6 +162,24 @@ pub extern "system" fn Java_rust_rlobkit_NotificationActionBridge_nativeNotifica
     .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Called by `NotificationActionReceiver` for an inline notification reply.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_NotificationActionBridge_nativeNotificationReply(
+    mut env: EnvUnowned,
+    _this: jni::objects::JObject,
+    room_id: jni::objects::JString,
+    text: jni::objects::JString,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        let room_id = room_id.try_to_string(env)?;
+        let text = text.try_to_string(env)?;
+        crate::notifications::dispatch_notification_action(&room_id, "reply");
+        crate::notifications::dispatch_notification_reply(&room_id, &text);
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// Called by `RlobKitMainActivity` when Picture-in-Picture mode changes.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_rust_rlobkit_RlobKitMainActivity_nativePipChanged(
