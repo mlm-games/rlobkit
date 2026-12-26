@@ -1,5 +1,6 @@
 use crate::subscriber::Subscriber;
-use std::sync::Mutex;
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone, Copy, Debug)]
 pub enum BubbleEvent {
@@ -10,7 +11,12 @@ pub enum BubbleEvent {
 }
 
 static SUBSCRIBER: Subscriber<BubbleEvent> = Subscriber::new();
-static ACTIVE_WINDOW: Mutex<Option<ndk::native_window::NativeWindow>> = Mutex::new(None);
+static ACTIVE_WINDOW: AtomicUsize = AtomicUsize::new(0);
+
+unsafe extern "C" {
+    fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
+    fn ANativeWindow_release(window: *mut c_void);
+}
 
 pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'static) {
     SUBSCRIBER.set(callback);
@@ -18,15 +24,18 @@ pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'stati
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 pub(crate) fn surface_created(env: &mut jni::Env<'_>, surface: jni::sys::jobject) -> bool {
-    let window = unsafe { ndk::native_window::NativeWindow::from_surface(env.get_raw(), surface) };
-    let Some(window) = window else {
+    let ptr =
+        unsafe { ANativeWindow_fromSurface(env.get_raw() as *mut c_void, surface as *mut c_void) };
+    if ptr.is_null() {
         return false;
-    };
-    let ptr = window.ptr().as_ptr() as usize;
-    if let Ok(mut active) = ACTIVE_WINDOW.lock() {
-        *active = Some(window);
     }
-    SUBSCRIBER.notify(BubbleEvent::Created { native_window: ptr });
+    let previous = ACTIVE_WINDOW.swap(ptr as usize, Ordering::AcqRel);
+    if previous != 0 {
+        unsafe { ANativeWindow_release(previous as *mut c_void) };
+    }
+    SUBSCRIBER.notify(BubbleEvent::Created {
+        native_window: ptr as usize,
+    });
     true
 }
 
@@ -35,8 +44,9 @@ pub(crate) fn surface_changed(width: u32, height: u32) {
 }
 
 pub(crate) fn surface_destroyed() {
-    if let Ok(mut active) = ACTIVE_WINDOW.lock() {
-        *active = None;
+    let ptr = ACTIVE_WINDOW.swap(0, Ordering::AcqRel);
+    if ptr != 0 {
+        unsafe { ANativeWindow_release(ptr as *mut c_void) };
     }
     SUBSCRIBER.notify(BubbleEvent::Destroyed);
 }
