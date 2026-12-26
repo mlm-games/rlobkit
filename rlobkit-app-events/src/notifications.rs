@@ -520,13 +520,20 @@ fn cancel_call_impl(room_id: &str) {
     }
 }
 
-static REPLY_SUBSCRIBER: crate::subscriber::Subscriber<(String, String)> =
-    crate::subscriber::Subscriber::new();
+static REPLY_CALLBACK: std::sync::Mutex<
+    Option<std::sync::Arc<dyn Fn(String, String) + Send + Sync>>,
+> = std::sync::Mutex::new(None);
 
 pub fn set_on_notification_reply(callback: impl Fn(String, String) + Send + Sync + 'static) {
-    REPLY_SUBSCRIBER.set(callback);
+    *REPLY_CALLBACK.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::sync::Arc::new(callback));
 }
 
 pub fn dispatch_notification_reply(room_id: &str, text: &str) {
-    REPLY_SUBSCRIBER.notify((room_id.to_owned(), text.to_owned()));
+    let cb = REPLY_CALLBACK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    if let Some(cb) = cb {
+        cb(room_id.to_owned(), text.to_owned());
+    }
 }
