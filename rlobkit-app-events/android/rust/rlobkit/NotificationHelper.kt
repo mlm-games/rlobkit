@@ -10,10 +10,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import kotlin.math.min
 
 object NotificationHelper {
     private const val CHANNEL_ID = "messages"
@@ -84,6 +93,25 @@ object NotificationHelper {
         label: String,
         deepLink: String,
         activityClassName: String,
+    ): Boolean = pinShortcutImpl(ctx, roomId, label, deepLink, activityClassName, null)
+
+    @JvmStatic
+    fun pinShortcutWithIcon(
+        ctx: Context,
+        roomId: String,
+        label: String,
+        deepLink: String,
+        activityClassName: String,
+        icon: ByteArray?,
+    ): Boolean = pinShortcutImpl(ctx, roomId, label, deepLink, activityClassName, icon)
+
+    private fun pinShortcutImpl(
+        ctx: Context,
+        roomId: String,
+        label: String,
+        deepLink: String,
+        activityClassName: String,
+        icon: ByteArray?,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
@@ -96,9 +124,10 @@ object NotificationHelper {
             val shortcut = ShortcutInfo.Builder(ctx, "room_home_$roomId")
                 .setShortLabel(label.take(32))
                 .setLongLabel(label)
-                .setIcon(Icon.createWithResource(ctx, smallIcon(ctx)))
+                .setIcon(avatarIcon(icon, label, roomId).icon)
                 .setIntent(intent)
                 .build()
+            mgr.updateShortcuts(listOf(shortcut))
             mgr.requestPinShortcut(shortcut, null)
         } catch (t: Throwable) {
             false
@@ -128,7 +157,7 @@ object NotificationHelper {
         vibrate: Boolean,
         number: Int,
     ): Boolean = postConversationImpl(
-        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, null
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, null, null, null
     )
 
     /** Conversation notification with a media preview shown as the large icon. */
@@ -145,7 +174,24 @@ object NotificationHelper {
         number: Int,
         image: ByteArray,
     ): Boolean = postConversationImpl(
-        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, image
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, image, null, null
+    )
+
+    @JvmStatic
+    fun postConversationWithIcons(
+        ctx: Context,
+        tag: String,
+        title: String,
+        senderName: String,
+        body: String,
+        deepLink: String,
+        bubbleClassName: String,
+        vibrate: Boolean,
+        number: Int,
+        roomAvatar: ByteArray?,
+        senderAvatar: ByteArray?,
+    ): Boolean = postConversationImpl(
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, null, roomAvatar, senderAvatar
     )
 
     private fun postConversationImpl(
@@ -159,6 +205,8 @@ object NotificationHelper {
         vibrate: Boolean,
         number: Int,
         image: ByteArray?,
+        roomAvatar: ByteArray?,
+        senderAvatar: ByteArray?,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -171,9 +219,11 @@ object NotificationHelper {
                 )
             }
             val smallRes = smallIcon(ctx)
+            val senderIcon = avatarIcon(senderAvatar, senderName, tag)
+            val roomIcon = avatarIcon(roomAvatar, title, tag)
             val sender = Person.Builder()
                 .setName(senderName)
-                .setIcon(Icon.createWithResource(ctx, smallRes))
+                .setIcon(senderIcon.icon)
                 .setImportant(true)
                 .build()
             val self = Person.Builder().setName(title).build()
@@ -188,7 +238,7 @@ object NotificationHelper {
                     }
                     val shortcut = ShortcutInfo.Builder(ctx, shortcutId)
                         .setShortLabel(title)
-                        .setIcon(Icon.createWithResource(ctx, smallRes))
+                        .setIcon(roomIcon.icon)
                         .setPersons(arrayOf(sender))
                         .setCategories(setOf(ShortcutInfo.SHORTCUT_CATEGORY_CONVERSATION))
                         .setLongLived(true)
@@ -234,13 +284,14 @@ object NotificationHelper {
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setAutoCancel(true)
             if (existing != null) builder.setOnlyAlertOnce(true)
-            if (image != null) {
+            val preview = image?.let { bytes ->
                 try {
-                    android.graphics.BitmapFactory.decodeByteArray(image, 0, image.size)
-                        ?.let { builder.setLargeIcon(it) }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                 } catch (t: Throwable) {
+                    null
                 }
             }
+            builder.setLargeIcon(preview ?: roomIcon.bitmap)
             if (number > 0) builder.setNumber(number)
             if (vibrate) builder.setVibrate(longArrayOf(0, 250, 250, 250))
             if (shortcutReady) builder.setShortcutId(shortcutId)
@@ -251,7 +302,7 @@ object NotificationHelper {
             }
             builder.addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(ctx, smallRes),
+                    roomIcon.icon,
                     "Mark read",
                     PendingIntent.getBroadcast(ctx, tag.hashCode(), markReadIntent, actionFlags),
                 ).build()
@@ -271,7 +322,7 @@ object NotificationHelper {
                 .build()
             builder.addAction(
                 Notification.Action.Builder(
-                    Icon.createWithResource(ctx, smallRes),
+                    roomIcon.icon,
                     "Reply",
                     replyPending,
                 )
@@ -309,7 +360,7 @@ object NotificationHelper {
                     )
                     val meta = Notification.BubbleMetadata.Builder(
                         pending,
-                        Icon.createWithResource(ctx, smallRes),
+                        roomIcon.icon,
                     )
                         .setDesiredHeight((ctx.resources.displayMetrics.density * 480).toInt())
                         .setSuppressNotification(false)
@@ -514,6 +565,101 @@ object NotificationHelper {
                 .build()
             mgr.notify(SUMMARY_NOTIFICATION_ID, summary)
         } catch (t: Throwable) {
+        }
+    }
+
+    private data class AvatarIcon(val icon: Icon, val bitmap: Bitmap)
+
+    private const val AVATAR_ICON_SIZE = 256
+    private val AVATAR_PALETTE = intArrayOf(
+        0xFFC6F68D.toInt(), 0xFF8FE8C8.toInt(), 0xFF8FE3F0.toInt(), 0xFFB3D1FF.toInt(),
+        0xFFD6B8FF.toInt(), 0xFFFFB3CE.toInt(), 0xFFFFC894.toInt(), 0xFFF2DE8A.toInt(),
+    )
+    private val AVATAR_CONTENT = intArrayOf(
+        0xFF213600.toInt(), 0xFF003828.toInt(), 0xFF00363C.toInt(), 0xFF001E4A.toInt(),
+        0xFF2A0066.toInt(), 0xFF4A0026.toInt(), 0xFF4A2600.toInt(), 0xFF3D3200.toInt(),
+    )
+
+    private fun avatarIcon(bytes: ByteArray?, name: String, key: String): AvatarIcon {
+        val bitmap = bytes?.let(::decodeAvatar) ?: initialsAvatar(name, key)
+        return AvatarIcon(Icon.createWithAdaptiveBitmap(bitmap), bitmap)
+    }
+
+    private fun decodeAvatar(bytes: ByteArray): Bitmap? {
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val width = bounds.outWidth
+            val height = bounds.outHeight
+            if (width < 8 || height < 8) return null
+            var sample = 1
+            while (min(width, height) / (sample * 2) >= AVATAR_ICON_SIZE) sample *= 2
+            val source = BitmapFactory.decodeByteArray(
+                bytes,
+                0,
+                bytes.size,
+                BitmapFactory.Options().apply { inSampleSize = sample },
+            ) ?: return null
+            val side = min(source.width, source.height)
+            val left = (source.width - side) / 2
+            val top = (source.height - side) / 2
+            val output = Bitmap.createBitmap(
+                AVATAR_ICON_SIZE,
+                AVATAR_ICON_SIZE,
+                Bitmap.Config.ARGB_8888,
+            )
+            val canvas = Canvas(output)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            val size = AVATAR_ICON_SIZE.toFloat()
+            canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+            paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            canvas.drawBitmap(
+                source,
+                Rect(left, top, left + side, top + side),
+                Rect(0, 0, AVATAR_ICON_SIZE, AVATAR_ICON_SIZE),
+                paint,
+            )
+            output
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    private fun initialsAvatar(name: String, key: String): Bitmap {
+        var hash = -0x7EE3623B
+        for (byte in key.toByteArray()) {
+            hash = (hash xor (byte.toInt() and 0xFF)) * 0x01000193
+        }
+        val paletteIndex = (hash and Int.MAX_VALUE) % AVATAR_PALETTE.size
+        val size = AVATAR_ICON_SIZE
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.color = AVATAR_PALETTE[paletteIndex]
+        canvas.drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        paint.color = AVATAR_CONTENT[paletteIndex]
+        paint.textAlign = Paint.Align.CENTER
+        paint.textSize = size * 0.33f
+        paint.typeface = Typeface.DEFAULT_BOLD
+        canvas.drawText(
+            initials(name),
+            size / 2f,
+            size / 2f - (paint.descent() + paint.ascent()) / 2f,
+            paint,
+        )
+        return bitmap
+    }
+
+    private fun initials(name: String): String {
+        val clean = name.trim()
+        if (clean.startsWith("@")) {
+            return clean.substringAfter("@").substringBefore(":").take(2).uppercase()
+        }
+        val words = clean.split(" ").filter { it.isNotBlank() }
+        return when {
+            words.isEmpty() -> "?"
+            words.size == 1 -> words[0].take(2).uppercase()
+            else -> "${words[0].first()}${words[1].first()}".uppercase()
         }
     }
 

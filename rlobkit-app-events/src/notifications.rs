@@ -45,14 +45,7 @@ pub fn post_room_conversation(
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     post_conversation_impl(
-        title,
-        sender,
-        body,
-        room_id,
-        deep_link,
-        bubble_class,
-        vibrate,
-        number,
+        title, sender, body, room_id, deep_link, bubble_class, vibrate, number, None, None, None,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -65,6 +58,51 @@ pub fn post_room_conversation(
             bubble_class,
             vibrate,
             number,
+        );
+    }
+}
+
+/// Post a conversation notification with cached room and sender avatar images.
+#[allow(clippy::too_many_arguments)]
+pub fn post_room_conversation_with_icons(
+    title: &str,
+    sender: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    bubble_class: &str,
+    vibrate: bool,
+    number: i32,
+    room_avatar: Option<&[u8]>,
+    sender_avatar: Option<&[u8]>,
+) {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    post_conversation_impl(
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+        None,
+        room_avatar,
+        sender_avatar,
+    );
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (
+            title,
+            sender,
+            body,
+            room_id,
+            deep_link,
+            bubble_class,
+            vibrate,
+            number,
+            room_avatar,
+            sender_avatar,
         );
     }
 }
@@ -97,11 +135,30 @@ pub fn can_pin_shortcut() -> bool {
 pub fn pin_shortcut(room_id: &str, label: &str, deep_link: &str, activity_class: &str) -> bool {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     {
-        pin_shortcut_impl(room_id, label, deep_link, activity_class)
+        pin_shortcut_impl(room_id, label, deep_link, activity_class, None)
     }
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
         let _ = (room_id, label, deep_link, activity_class);
+        false
+    }
+}
+
+/// Ask the launcher to pin a shortcut with a cached room avatar image.
+pub fn pin_shortcut_with_icon(
+    room_id: &str,
+    label: &str,
+    deep_link: &str,
+    activity_class: &str,
+    icon: Option<&[u8]>,
+) -> bool {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    {
+        pin_shortcut_impl(room_id, label, deep_link, activity_class, icon)
+    }
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (room_id, label, deep_link, activity_class, icon);
         false
     }
 }
@@ -184,7 +241,11 @@ fn post_conversation_impl(
     bubble_class: &str,
     vibrate: bool,
     number: i32,
+    image: Option<&[u8]>,
+    room_avatar: Option<&[u8]>,
+    sender_avatar: Option<&[u8]>,
 ) {
+    use jni::objects::JObject;
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
     let result = jni_min_helper::jni_with_env(|env| {
@@ -195,24 +256,77 @@ fn post_conversation_impl(
         let body = env.new_string(body)?;
         let deep_link = env.new_string(deep_link)?;
         let bubble_class = env.new_string(bubble_class)?;
-        env.call_static_method(
-            jni_str!("rust/rlobkit/NotificationHelper"),
-            jni_str!("postConversation"),
-            jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI)Z"
-            ),
-            &[
-                JValue::Object(&context),
-                JValue::Object(&tag.into()),
-                JValue::Object(&title.into()),
-                JValue::Object(&sender.into()),
-                JValue::Object(&body.into()),
-                JValue::Object(&deep_link.into()),
-                JValue::Object(&bubble_class.into()),
-                JValue::Bool(vibrate as _),
-                JValue::Int(number),
-            ],
-        )?;
+        if room_avatar.is_some() || sender_avatar.is_some() {
+            let room_array = room_avatar
+                .map(|bytes| env.byte_array_from_slice(bytes))
+                .transpose()?;
+            let sender_array = sender_avatar
+                .map(|bytes| env.byte_array_from_slice(bytes))
+                .transpose()?;
+            let null = JObject::null();
+            let room_ref: &JObject = room_array.as_ref().map_or(&null, |a| a.as_ref());
+            let sender_ref: &JObject = sender_array.as_ref().map_or(&null, |a| a.as_ref());
+            env.call_static_method(
+                jni_str!("rust/rlobkit/NotificationHelper"),
+                jni_str!("postConversationWithIcons"),
+                jni_sig!(
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B)Z"
+                ),
+                &[
+                    JValue::Object(&context),
+                    JValue::Object(&tag.into()),
+                    JValue::Object(&title.into()),
+                    JValue::Object(&sender.into()),
+                    JValue::Object(&body.into()),
+                    JValue::Object(&deep_link.into()),
+                    JValue::Object(&bubble_class.into()),
+                    JValue::Bool(vibrate as _),
+                    JValue::Int(number),
+                    JValue::Object(room_ref),
+                    JValue::Object(sender_ref),
+                ],
+            )?;
+        } else if let Some(image) = image {
+            let image = env.byte_array_from_slice(image)?;
+            env.call_static_method(
+                jni_str!("rust/rlobkit/NotificationHelper"),
+                jni_str!("postConversationWithImage"),
+                jni_sig!(
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B)Z"
+                ),
+                &[
+                    JValue::Object(&context),
+                    JValue::Object(&tag.into()),
+                    JValue::Object(&title.into()),
+                    JValue::Object(&sender.into()),
+                    JValue::Object(&body.into()),
+                    JValue::Object(&deep_link.into()),
+                    JValue::Object(&bubble_class.into()),
+                    JValue::Bool(vibrate as _),
+                    JValue::Int(number),
+                    JValue::Object(&image.into()),
+                ],
+            )?;
+        } else {
+            env.call_static_method(
+                jni_str!("rust/rlobkit/NotificationHelper"),
+                jni_str!("postConversation"),
+                jni_sig!(
+                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI)Z"
+                ),
+                &[
+                    JValue::Object(&context),
+                    JValue::Object(&tag.into()),
+                    JValue::Object(&title.into()),
+                    JValue::Object(&sender.into()),
+                    JValue::Object(&body.into()),
+                    JValue::Object(&deep_link.into()),
+                    JValue::Object(&bubble_class.into()),
+                    JValue::Bool(vibrate as _),
+                    JValue::Int(number),
+                ],
+            )?;
+        }
         env.exception_catch()?;
         Ok(())
     });
@@ -276,42 +390,19 @@ fn post_conversation_with_image_impl(
     number: i32,
     image: &[u8],
 ) {
-    use jni::objects::JValue;
-    use jni::{jni_sig, jni_str};
-    let result = jni_min_helper::jni_with_env(|env| {
-        let context = env.new_local_ref(jni_min_helper::android_context())?;
-        let tag = env.new_string(room_id)?;
-        let title = env.new_string(title)?;
-        let sender = env.new_string(sender)?;
-        let body = env.new_string(body)?;
-        let deep_link = env.new_string(deep_link)?;
-        let bubble_class = env.new_string(bubble_class)?;
-        let image = env.byte_array_from_slice(image)?;
-        env.call_static_method(
-            jni_str!("rust/rlobkit/NotificationHelper"),
-            jni_str!("postConversationWithImage"),
-            jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B)Z"
-            ),
-            &[
-                JValue::Object(&context),
-                JValue::Object(&tag.into()),
-                JValue::Object(&title.into()),
-                JValue::Object(&sender.into()),
-                JValue::Object(&body.into()),
-                JValue::Object(&deep_link.into()),
-                JValue::Object(&bubble_class.into()),
-                JValue::Bool(vibrate as _),
-                JValue::Int(number),
-                JValue::Object(&image.into()),
-            ],
-        )?;
-        env.exception_catch()?;
-        Ok(())
-    });
-    if let Err(error) = result {
-        log::warn!("rlobkit_app_events::notifications: post conversation image failed: {error}");
-    }
+    post_conversation_impl(
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+        Some(image),
+        None,
+        None,
+    );
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
@@ -358,7 +449,14 @@ fn can_pin_shortcut_impl() -> bool {
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
-fn pin_shortcut_impl(room_id: &str, label: &str, deep_link: &str, activity_class: &str) -> bool {
+fn pin_shortcut_impl(
+    room_id: &str,
+    label: &str,
+    deep_link: &str,
+    activity_class: &str,
+    icon: Option<&[u8]>,
+) -> bool {
+    use jni::objects::JObject;
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
     let result = jni_min_helper::jni_with_env(|env| {
@@ -367,11 +465,16 @@ fn pin_shortcut_impl(room_id: &str, label: &str, deep_link: &str, activity_class
         let label = env.new_string(label)?;
         let deep_link = env.new_string(deep_link)?;
         let activity_class = env.new_string(activity_class)?;
+        let icon_array = icon
+            .map(|bytes| env.byte_array_from_slice(bytes))
+            .transpose()?;
+        let null = JObject::null();
+        let icon_ref: &JObject = icon_array.as_ref().map_or(&null, |a| a.as_ref());
         let value = env.call_static_method(
             jni_str!("rust/rlobkit/NotificationHelper"),
-            jni_str!("pinShortcut"),
+            jni_str!("pinShortcutWithIcon"),
             jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)Z"
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;[B)Z"
             ),
             &[
                 JValue::Object(&context),
@@ -379,6 +482,7 @@ fn pin_shortcut_impl(room_id: &str, label: &str, deep_link: &str, activity_class
                 JValue::Object(&label.into()),
                 JValue::Object(&deep_link.into()),
                 JValue::Object(&activity_class.into()),
+                JValue::Object(icon_ref),
             ],
         )?;
         env.exception_catch()?;
