@@ -45,7 +45,17 @@ pub fn post_room_conversation(
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     post_conversation_impl(
-        title, sender, body, room_id, deep_link, bubble_class, vibrate, number, None, None, None,
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+        None,
+        None,
+        None,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
