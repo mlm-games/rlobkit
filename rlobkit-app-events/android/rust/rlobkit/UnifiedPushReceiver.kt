@@ -8,6 +8,7 @@ import org.unifiedpush.android.connector.data.PushMessage
 
 class UnifiedPushReceiver : PushService() {
     override fun onMessage(message: PushMessage, instance: String) {
+        Log.i(TAG, "onMessage instance=$instance bytes=${message.content.size}")
         RlobKitMainActivity.ensureNativeLibrary(applicationContext)
         val handled = try {
             nativeOnMessage(message.content)
@@ -21,6 +22,7 @@ class UnifiedPushReceiver : PushService() {
     }
 
     override fun onNewEndpoint(endpoint: PushEndpoint, instance: String) {
+        Log.i(TAG, "onNewEndpoint instance=$instance host=${try { android.net.Uri.parse(endpoint.url).host } catch (t: Throwable) { null }}")
         RlobKitMainActivity.ensureNativeLibrary(applicationContext)
         try {
             UnifiedPushBridge.saveEndpoint(applicationContext, endpoint.url)

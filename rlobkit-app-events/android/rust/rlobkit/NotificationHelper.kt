@@ -75,6 +75,7 @@ object NotificationHelper {
             mgr.notify(tag, NOTIFICATION_ID, builder.build())
             true
         } catch (t: Throwable) {
+            android.util.Log.w("rlobkit-notify", "post failed", t)
             false
         }
     }
@@ -374,6 +375,7 @@ object NotificationHelper {
             updateSummary(ctx)
             true
         } catch (t: Throwable) {
+            android.util.Log.w("rlobkit-notify", "postConversation failed", t)
             false
         }
     }

@@ -1,9 +1,11 @@
 package rust.rlobkit
 
 import android.content.Context
+import android.util.Log
 import org.unifiedpush.android.connector.UnifiedPush
 
 object UnifiedPushBridge {
+    private const val TAG = "rlobkit-push"
     private const val PREFS = "rlobkit_push"
     private const val KEY_ENDPOINT = "endpoint_default"
     private const val INSTANCE = "default"
@@ -38,22 +40,26 @@ object UnifiedPushBridge {
         val target = UnifiedPush.getDistributors(ctx)
             .firstOrNull { it == pkg }
         if (target == null) {
+            Log.w(TAG, "selectDistributor: $pkg is not available")
             false
         } else {
             UnifiedPush.saveDistributor(ctx, target)
             UnifiedPush.register(ctx, INSTANCE)
+            Log.i(TAG, "selectDistributor: saved and registered $target")
             true
         }
     } catch (t: Throwable) {
+        Log.w(TAG, "selectDistributor failed for $pkg", t)
         false
     }
 
     @JvmStatic
     fun register(ctx: Context) {
+        Log.i(TAG, "register requested (saved=${UnifiedPush.getSavedDistributor(ctx)})")
         try {
             UnifiedPush.register(ctx, INSTANCE)
         } catch (t: Throwable) {
-            // Registration is retried by the app's own lifecycle hooks.
+            Log.w(TAG, "register failed", t)
         }
     }
 
