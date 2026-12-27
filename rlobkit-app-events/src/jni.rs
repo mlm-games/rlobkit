@@ -484,8 +484,10 @@ pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleTouch(
     _env: jni::EnvUnowned,
     _this: jobject,
     action: jint,
+    id: jint,
     x: jfloat,
     y: jfloat,
+    time_ms: jni::sys::jlong,
 ) {
-    crate::bubble::touch(action, x, y);
+    crate::bubble::touch(action, id, x, y, time_ms);
 }

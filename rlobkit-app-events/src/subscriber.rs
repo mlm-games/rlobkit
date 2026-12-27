@@ -8,11 +8,11 @@ type Callback<T> = Arc<dyn Fn(T) + Send + Sync>;
 /// UI reload or a second framework layer attaches works instead of silently
 /// dropping the subscriber. The previous callback is dropped here, which is what
 /// makes replacement possible.
-pub(crate) struct Subscriber<T: Copy + Send + 'static> {
+pub(crate) struct Subscriber<T: Send + 'static> {
     slot: Mutex<Option<Callback<T>>>,
 }
 
-impl<T: Copy + Send + 'static> Subscriber<T> {
+impl<T: Send + 'static> Subscriber<T> {
     pub(crate) const fn new() -> Self {
         Self {
             slot: Mutex::new(None),

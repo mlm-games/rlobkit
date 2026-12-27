@@ -1,18 +1,16 @@
 use crate::subscriber::Subscriber;
-use std::ffi::c_void;
+use ndk::native_window::NativeWindow;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum BubbleEvent {
-    Created { native_window: usize },
+    Created { native_window: NativeWindow },
     Changed { width: u32, height: u32 },
     Destroyed,
-    Touch { action: i32, x: f32, y: f32 },
+    Touch { action: i32, id: i32, x: f32, y: f32, time_ms: i64 },
 }
 
 static SUBSCRIBER: Subscriber<BubbleEvent> = Subscriber::new();
-static ACTIVE_WINDOW: AtomicUsize = AtomicUsize::new(0);
 static INTENT_DATA: Mutex<String> = Mutex::new(String::new());
 
 pub fn bubble_intent_data() -> String {
@@ -20,11 +18,6 @@ pub fn bubble_intent_data() -> String {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone()
-}
-
-unsafe extern "C" {
-    fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
-    fn ANativeWindow_release(window: *mut c_void);
 }
 
 pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'static) {
@@ -37,21 +30,13 @@ pub(crate) fn surface_created(
     surface: jni::sys::jobject,
     intent_data: String,
 ) -> bool {
-    let ptr =
-        unsafe { ANativeWindow_fromSurface(env.get_raw() as *mut c_void, surface as *mut c_void) };
-    if ptr.is_null() {
+    let Some(native_window) = (unsafe {
+        NativeWindow::from_surface(env.get_raw().cast(), surface.cast())
+    }) else {
         return false;
-    }
-    let previous = ACTIVE_WINDOW.swap(ptr as usize, Ordering::AcqRel);
-    if previous != 0 {
-        unsafe { ANativeWindow_release(previous as *mut c_void) };
-    }
-    *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = intent_data.clone();
-    log::info!("bubble surface created: window={ptr:p} intent={intent_data}");
-    SUBSCRIBER.notify(BubbleEvent::Created {
-        native_window: ptr as usize,
-    });
-    true
+    };
+    *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = intent_data;
+    SUBSCRIBER.notify(BubbleEvent::Created { native_window })
 }
 
 pub(crate) fn surface_changed(width: u32, height: u32) {
@@ -61,11 +46,10 @@ pub(crate) fn surface_changed(width: u32, height: u32) {
 
 pub(crate) fn surface_destroyed() {
     log::info!("bubble surface destroyed");
-    ACTIVE_WINDOW.store(0, Ordering::Release);
+    INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()).clear();
     SUBSCRIBER.notify(BubbleEvent::Destroyed);
 }
 
-pub(crate) fn touch(action: i32, x: f32, y: f32) {
-    log::debug!("bubble touch: action={action} x={x} y={y}");
-    SUBSCRIBER.notify(BubbleEvent::Touch { action, x, y });
+pub(crate) fn touch(action: i32, id: i32, x: f32, y: f32, time_ms: i64) {
+    SUBSCRIBER.notify(BubbleEvent::Touch { action, id, x, y, time_ms });
 }

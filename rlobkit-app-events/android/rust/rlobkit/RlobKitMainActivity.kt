@@ -695,12 +695,15 @@ class RlobKitMainActivity : NativeActivity() {
         @Volatile
         private var secureOverlay = false
 
+        internal val screenIsSecure get() = screenSecurity || secureOverlay
+
         private fun refreshScreenSecurity() {
             val activity = current?.get() ?: return
             activity.runOnUiThread {
                 for (ref in liveActivities) {
                     ref.get()?.applyScreenSecurity()
                 }
+                BubbleActivity.refreshScreenSecurity()
             }
         }
 
