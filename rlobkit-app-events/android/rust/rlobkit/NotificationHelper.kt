@@ -666,11 +666,14 @@ object NotificationHelper {
     }
 
     private fun smallIcon(ctx: Context): Int {
-        val icon = try {
-            ctx.applicationInfo.icon
-        } catch (t: Throwable) {
-            0
+        for (name in listOf("ic_notif_status_bar", "ic_notification")) {
+            val id = try {
+                ctx.resources.getIdentifier(name, "drawable", ctx.packageName)
+            } catch (t: Throwable) {
+                0
+            }
+            if (id != 0) return id
         }
-        return if (icon != 0) icon else android.R.drawable.sym_def_app_icon
+        return android.R.drawable.stat_notify_chat
     }
 }
