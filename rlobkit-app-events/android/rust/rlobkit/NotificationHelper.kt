@@ -26,11 +26,45 @@ import kotlin.math.min
 
 object NotificationHelper {
     private const val CHANNEL_ID = "messages"
+    private const val CHANNEL_ID_SILENT = "messages_silent"
     private const val CHANNEL_NAME = "Messages"
+    private const val CHANNEL_NAME_SILENT = "Silent messages"
     private const val NOTIFICATION_ID = 1
     private const val CALL_NOTIFICATION_ID = 2
     private const val CALL_CHANNEL_ID = "calls"
+    private const val CALL_CHANNEL_ID_SILENT = "calls_silent"
     private const val CALL_CHANNEL_NAME = "Calls"
+    private const val CALL_CHANNEL_NAME_SILENT = "Silent calls"
+
+    private fun ensureMessagesChannel(mgr: NotificationManager, sound: Boolean): String {
+        val id = if (sound) CHANNEL_ID else CHANNEL_ID_SILENT
+        if (mgr.getNotificationChannel(id) == null) {
+            val channel = if (sound) {
+                NotificationChannel(id, CHANNEL_NAME, NotificationManager.IMPORTANCE_DEFAULT)
+            } else {
+                NotificationChannel(id, CHANNEL_NAME_SILENT, NotificationManager.IMPORTANCE_LOW).apply {
+                    setSound(null, null)
+                }
+            }
+            mgr.createNotificationChannel(channel)
+        }
+        return id
+    }
+
+    private fun ensureCallChannel(mgr: NotificationManager, sound: Boolean): String {
+        val id = if (sound) CALL_CHANNEL_ID else CALL_CHANNEL_ID_SILENT
+        if (mgr.getNotificationChannel(id) == null) {
+            val channel = if (sound) {
+                NotificationChannel(id, CALL_CHANNEL_NAME, NotificationManager.IMPORTANCE_MAX)
+            } else {
+                NotificationChannel(id, CALL_CHANNEL_NAME_SILENT, NotificationManager.IMPORTANCE_HIGH).apply {
+                    setSound(null, null)
+                }
+            }
+            mgr.createNotificationChannel(channel)
+        }
+        return id
+    }
     private const val SUMMARY_NOTIFICATION_ID = 100
     private const val GROUP_KEY = "org.mlm.rlobkit.messages"
 
@@ -47,12 +81,8 @@ object NotificationHelper {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
             val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
-            if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
-                mgr.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
-            val builder = Notification.Builder(ctx, CHANNEL_ID)
+            val channel = ensureMessagesChannel(mgr, true)
+            val builder = Notification.Builder(ctx, channel)
                 .setSmallIcon(smallIcon(ctx))
                 .setContentTitle(title)
                 .setContentText(body)
@@ -211,9 +241,10 @@ object NotificationHelper {
         senderAvatar: ByteArray?,
         selfName: String?,
         groupConversation: Boolean,
+        sound: Boolean = true,
     ): Boolean = postConversationImpl(
         ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number,
-        image, roomAvatar, senderAvatar, selfName, groupConversation
+        image, roomAvatar, senderAvatar, selfName, groupConversation, sound
     )
 
     private fun postConversationImpl(
@@ -231,17 +262,14 @@ object NotificationHelper {
         senderAvatar: ByteArray?,
         selfName: String? = null,
         groupConversation: Boolean = true,
+        sound: Boolean = true,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 return post(ctx, tag, title, body, deepLink, vibrate, number)
             }
             val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
-            if (mgr.getNotificationChannel(CHANNEL_ID) == null) {
-                mgr.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, CHANNEL_NAME, NotificationManager.IMPORTANCE_HIGH)
-                )
-            }
+            val channel = ensureMessagesChannel(mgr, sound)
             val smallRes = smallIcon(ctx)
             val senderIcon = avatarIcon(senderAvatar, senderName, tag)
             val roomIcon = avatarIcon(roomAvatar, title, tag)
@@ -304,7 +332,7 @@ object NotificationHelper {
             }
             style.addMessage(body, System.currentTimeMillis(), sender)
 
-            val builder = Notification.Builder(ctx, CHANNEL_ID)
+            val builder = Notification.Builder(ctx, channel)
                 .setSmallIcon(smallRes)
                 .setStyle(style)
                 .setCategory(Notification.CATEGORY_MESSAGE)
@@ -414,21 +442,15 @@ object NotificationHelper {
         body: String,
         deepLink: String,
         vibrate: Boolean,
+        fullScreen: Boolean = false,
+        sound: Boolean = true,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         return try {
             val mgr = ctx.getSystemService(NotificationManager::class.java) ?: return false
-            if (mgr.getNotificationChannel(CALL_CHANNEL_ID) == null) {
-                mgr.createNotificationChannel(
-                    NotificationChannel(
-                        CALL_CHANNEL_ID,
-                        CALL_CHANNEL_NAME,
-                        NotificationManager.IMPORTANCE_HIGH,
-                    )
-                )
-            }
+            val channel = ensureCallChannel(mgr, sound)
             val smallRes = smallIcon(ctx)
-            val builder = Notification.Builder(ctx, CALL_CHANNEL_ID)
+            val builder = Notification.Builder(ctx, channel)
                 .setSmallIcon(smallRes)
                 .setContentTitle(title)
                 .setContentText(body)
@@ -442,9 +464,9 @@ object NotificationHelper {
                     setPackage(ctx.packageName)
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                builder.setContentIntent(
-                    PendingIntent.getActivity(ctx, tag.hashCode(), intent, flags)
-                )
+                val pending = PendingIntent.getActivity(ctx, tag.hashCode(), intent, flags)
+                builder.setContentIntent(pending)
+                if (fullScreen) builder.setFullScreenIntent(pending, true)
             }
             val actionFlags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             val declineIntent = Intent(ctx, NotificationActionReceiver::class.java).apply {

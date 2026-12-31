@@ -58,6 +58,7 @@ pub fn post_room_conversation(
         None,
         None,
         true,
+        true,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -103,6 +104,7 @@ pub fn post_room_conversation_with_icons(
         sender_avatar,
         None,
         true,
+        true,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -140,6 +142,7 @@ pub fn post_room_conversation_with_identity(
     sender_avatar: Option<&[u8]>,
     self_name: Option<&str>,
     group_conversation: bool,
+    sound: bool,
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     post_conversation_impl(
@@ -156,6 +159,7 @@ pub fn post_room_conversation_with_identity(
         sender_avatar,
         self_name,
         group_conversation,
+        sound,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -172,6 +176,7 @@ pub fn post_room_conversation_with_identity(
             sender_avatar,
             self_name,
             group_conversation,
+            sound,
         );
     }
 }
@@ -315,6 +320,7 @@ fn post_conversation_impl(
     sender_avatar: Option<&[u8]>,
     self_name: Option<&str>,
     group_conversation: bool,
+    sound: bool,
 ) {
     use jni::objects::JObject;
     use jni::objects::JValue;
@@ -346,7 +352,7 @@ fn post_conversation_impl(
             jni_str!("rust/rlobkit/NotificationHelper"),
             jni_str!("postConversationWithIdentity"),
             jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B[BLjava/lang/String;Z)Z"
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B[BLjava/lang/String;ZZ)Z"
             ),
             &[
                 JValue::Object(&context),
@@ -363,6 +369,7 @@ fn post_conversation_impl(
                 JValue::Object(sender_ref),
                 JValue::Object(self_ref),
                 JValue::Bool(group_conversation as _),
+                JValue::Bool(sound as _),
             ],
         )?;
         env.exception_catch()?;
@@ -441,6 +448,7 @@ fn post_conversation_with_image_impl(
         None,
         None,
         None,
+        true,
         true,
     );
 }
@@ -592,11 +600,24 @@ pub fn dispatch_notification_action(room_id: &str, action: &str) {
 
 /// Post (or replace) a ringing-call notification for `room_id`.
 pub fn post_call(title: &str, body: &str, room_id: &str, deep_link: &str, vibrate: bool) {
+    post_call_with_options(title, body, room_id, deep_link, vibrate, false, true);
+}
+
+/// Post a ringing-call notification with optional full-screen intent and sound.
+pub fn post_call_with_options(
+    title: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    vibrate: bool,
+    full_screen: bool,
+    sound: bool,
+) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
-    post_call_impl(title, body, room_id, deep_link, vibrate);
+    post_call_impl(title, body, room_id, deep_link, vibrate, full_screen, sound);
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
-        let _ = (title, body, room_id, deep_link, vibrate);
+        let _ = (title, body, room_id, deep_link, vibrate, full_screen, sound);
     }
 }
 
@@ -611,7 +632,15 @@ pub fn cancel_call(room_id: &str) {
 }
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
-fn post_call_impl(title: &str, body: &str, room_id: &str, deep_link: &str, vibrate: bool) {
+fn post_call_impl(
+    title: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    vibrate: bool,
+    full_screen: bool,
+    sound: bool,
+) {
     use jni::objects::JValue;
     use jni::{jni_sig, jni_str};
     let result = jni_min_helper::jni_with_env(|env| {
@@ -624,7 +653,7 @@ fn post_call_impl(title: &str, body: &str, room_id: &str, deep_link: &str, vibra
             jni_str!("rust/rlobkit/NotificationHelper"),
             jni_str!("postCall"),
             jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)Z"
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZZZ)Z"
             ),
             &[
                 JValue::Object(&context),
@@ -633,6 +662,8 @@ fn post_call_impl(title: &str, body: &str, room_id: &str, deep_link: &str, vibra
                 JValue::Object(&body.into()),
                 JValue::Object(&deep_link.into()),
                 JValue::Bool(vibrate as _),
+                JValue::Bool(full_screen as _),
+                JValue::Bool(sound as _),
             ],
         )?;
         env.exception_catch()?;
