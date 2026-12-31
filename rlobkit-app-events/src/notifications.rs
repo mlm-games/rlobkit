@@ -56,6 +56,8 @@ pub fn post_room_conversation(
         None,
         None,
         None,
+        None,
+        true,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -99,6 +101,8 @@ pub fn post_room_conversation_with_icons(
         None,
         room_avatar,
         sender_avatar,
+        None,
+        true,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -113,6 +117,61 @@ pub fn post_room_conversation_with_icons(
             number,
             room_avatar,
             sender_avatar,
+        );
+    }
+}
+
+/// Post a conversation notification with cached icons plus caller-supplied
+/// self identity and conversation grouping. `self_name` is used for the
+/// `MessagingStyle` self person so replies render under the account name;
+/// pass `None` to fall back to `title`. `group_conversation` controls whether
+/// the conversation title is shown (normally `false` for DMs).
+#[allow(clippy::too_many_arguments)]
+pub fn post_room_conversation_with_identity(
+    title: &str,
+    sender: &str,
+    body: &str,
+    room_id: &str,
+    deep_link: &str,
+    bubble_class: &str,
+    vibrate: bool,
+    number: i32,
+    room_avatar: Option<&[u8]>,
+    sender_avatar: Option<&[u8]>,
+    self_name: Option<&str>,
+    group_conversation: bool,
+) {
+    #[cfg(all(feature = "jni-bridge", target_os = "android"))]
+    post_conversation_impl(
+        title,
+        sender,
+        body,
+        room_id,
+        deep_link,
+        bubble_class,
+        vibrate,
+        number,
+        None,
+        room_avatar,
+        sender_avatar,
+        self_name,
+        group_conversation,
+    );
+    #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
+    {
+        let _ = (
+            title,
+            sender,
+            body,
+            room_id,
+            deep_link,
+            bubble_class,
+            vibrate,
+            number,
+            room_avatar,
+            sender_avatar,
+            self_name,
+            group_conversation,
         );
     }
 }
@@ -254,6 +313,8 @@ fn post_conversation_impl(
     image: Option<&[u8]>,
     room_avatar: Option<&[u8]>,
     sender_avatar: Option<&[u8]>,
+    self_name: Option<&str>,
+    group_conversation: bool,
 ) {
     use jni::objects::JObject;
     use jni::objects::JValue;
@@ -266,77 +327,44 @@ fn post_conversation_impl(
         let body = env.new_string(body)?;
         let deep_link = env.new_string(deep_link)?;
         let bubble_class = env.new_string(bubble_class)?;
-        if room_avatar.is_some() || sender_avatar.is_some() {
-            let room_array = room_avatar
-                .map(|bytes| env.byte_array_from_slice(bytes))
-                .transpose()?;
-            let sender_array = sender_avatar
-                .map(|bytes| env.byte_array_from_slice(bytes))
-                .transpose()?;
-            let null = JObject::null();
-            let room_ref: &JObject = room_array.as_ref().map_or(&null, |a| a.as_ref());
-            let sender_ref: &JObject = sender_array.as_ref().map_or(&null, |a| a.as_ref());
-            env.call_static_method(
-                jni_str!("rust/rlobkit/NotificationHelper"),
-                jni_str!("postConversationWithIcons"),
-                jni_sig!(
-                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B)Z"
-                ),
-                &[
-                    JValue::Object(&context),
-                    JValue::Object(&tag.into()),
-                    JValue::Object(&title.into()),
-                    JValue::Object(&sender.into()),
-                    JValue::Object(&body.into()),
-                    JValue::Object(&deep_link.into()),
-                    JValue::Object(&bubble_class.into()),
-                    JValue::Bool(vibrate as _),
-                    JValue::Int(number),
-                    JValue::Object(room_ref),
-                    JValue::Object(sender_ref),
-                ],
-            )?;
-        } else if let Some(image) = image {
-            let image = env.byte_array_from_slice(image)?;
-            env.call_static_method(
-                jni_str!("rust/rlobkit/NotificationHelper"),
-                jni_str!("postConversationWithImage"),
-                jni_sig!(
-                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B)Z"
-                ),
-                &[
-                    JValue::Object(&context),
-                    JValue::Object(&tag.into()),
-                    JValue::Object(&title.into()),
-                    JValue::Object(&sender.into()),
-                    JValue::Object(&body.into()),
-                    JValue::Object(&deep_link.into()),
-                    JValue::Object(&bubble_class.into()),
-                    JValue::Bool(vibrate as _),
-                    JValue::Int(number),
-                    JValue::Object(&image.into()),
-                ],
-            )?;
-        } else {
-            env.call_static_method(
-                jni_str!("rust/rlobkit/NotificationHelper"),
-                jni_str!("postConversation"),
-                jni_sig!(
-                    "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI)Z"
-                ),
-                &[
-                    JValue::Object(&context),
-                    JValue::Object(&tag.into()),
-                    JValue::Object(&title.into()),
-                    JValue::Object(&sender.into()),
-                    JValue::Object(&body.into()),
-                    JValue::Object(&deep_link.into()),
-                    JValue::Object(&bubble_class.into()),
-                    JValue::Bool(vibrate as _),
-                    JValue::Int(number),
-                ],
-            )?;
-        }
+        let self_name = self_name.map(|value| env.new_string(value)).transpose()?;
+        let image_array = image
+            .map(|bytes| env.byte_array_from_slice(bytes))
+            .transpose()?;
+        let room_array = room_avatar
+            .map(|bytes| env.byte_array_from_slice(bytes))
+            .transpose()?;
+        let sender_array = sender_avatar
+            .map(|bytes| env.byte_array_from_slice(bytes))
+            .transpose()?;
+        let null = JObject::null();
+        let image_ref: &JObject = image_array.as_ref().map_or(&null, |a| a.as_ref());
+        let room_ref: &JObject = room_array.as_ref().map_or(&null, |a| a.as_ref());
+        let sender_ref: &JObject = sender_array.as_ref().map_or(&null, |a| a.as_ref());
+        let self_ref: &JObject = self_name.as_ref().map_or(&null, |s| s.as_ref());
+        env.call_static_method(
+            jni_str!("rust/rlobkit/NotificationHelper"),
+            jni_str!("postConversationWithIdentity"),
+            jni_sig!(
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B[BLjava/lang/String;Z)Z"
+            ),
+            &[
+                JValue::Object(&context),
+                JValue::Object(&tag.into()),
+                JValue::Object(&title.into()),
+                JValue::Object(&sender.into()),
+                JValue::Object(&body.into()),
+                JValue::Object(&deep_link.into()),
+                JValue::Object(&bubble_class.into()),
+                JValue::Bool(vibrate as _),
+                JValue::Int(number),
+                JValue::Object(image_ref),
+                JValue::Object(room_ref),
+                JValue::Object(sender_ref),
+                JValue::Object(self_ref),
+                JValue::Bool(group_conversation as _),
+            ],
+        )?;
         env.exception_catch()?;
         Ok(())
     });

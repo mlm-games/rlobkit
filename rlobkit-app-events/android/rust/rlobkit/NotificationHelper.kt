@@ -195,6 +195,27 @@ object NotificationHelper {
         ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number, null, roomAvatar, senderAvatar
     )
 
+    @JvmStatic
+    fun postConversationWithIdentity(
+        ctx: Context,
+        tag: String,
+        title: String,
+        senderName: String,
+        body: String,
+        deepLink: String,
+        bubbleClassName: String,
+        vibrate: Boolean,
+        number: Int,
+        image: ByteArray?,
+        roomAvatar: ByteArray?,
+        senderAvatar: ByteArray?,
+        selfName: String?,
+        groupConversation: Boolean,
+    ): Boolean = postConversationImpl(
+        ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number,
+        image, roomAvatar, senderAvatar, selfName, groupConversation
+    )
+
     private fun postConversationImpl(
         ctx: Context,
         tag: String,
@@ -208,6 +229,8 @@ object NotificationHelper {
         image: ByteArray?,
         roomAvatar: ByteArray?,
         senderAvatar: ByteArray?,
+        selfName: String? = null,
+        groupConversation: Boolean = true,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -227,7 +250,9 @@ object NotificationHelper {
                 .setIcon(senderIcon.icon)
                 .setImportant(true)
                 .build()
-            val self = Person.Builder().setName(title).build()
+            val self = Person.Builder()
+                .setName(selfName?.takeIf { it.isNotBlank() } ?: title)
+                .build()
 
             val shortcutId = "conv_$tag"
             var shortcutReady = false
@@ -269,8 +294,8 @@ object NotificationHelper {
                 }
             }
             val style = Notification.MessagingStyle(self)
-                .setConversationTitle(title)
-                .setGroupConversation(true)
+                .setGroupConversation(groupConversation)
+            if (groupConversation) style.setConversationTitle(title)
             previousStyle?.messages?.forEach { message ->
                 val senderPerson = message.person?.let { person ->
                     Person.Builder().setName(person.name).build()
