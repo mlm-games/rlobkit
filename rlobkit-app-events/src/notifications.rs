@@ -440,6 +440,8 @@ fn post_conversation_with_image_impl(
         Some(image),
         None,
         None,
+        None,
+        true,
     );
 }
 
