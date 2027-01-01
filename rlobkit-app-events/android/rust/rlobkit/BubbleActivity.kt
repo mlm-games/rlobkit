@@ -17,6 +17,8 @@ import java.lang.ref.WeakReference
  */
 class BubbleActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surface: SurfaceView
+    private var resumed = false
+    private var fallbackStarted = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,30 +56,101 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
         setContentView(surface)
     }
 
-    override fun surfaceCreated(holder: SurfaceHolder) {
-        val created = runCatching { nativeBubbleSurfaceCreated(holder.surface, intent?.dataString) }
-            .onFailure { Log.e(TAG, "Could not attach bubble", it) }.getOrDefault(false)
-        if (created) {
-            active = WeakReference(this)
-            applyScreenSecurity()
-        } else {
-            startActivity(Intent(this, RlobKitMainActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
-                data = this@BubbleActivity.intent.data
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            })
-            finish()
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+        attachCurrentSurface(force = true, reason = "resume")
+        if (::surface.isInitialized) {
+            surface.post {
+                if (resumed) attachCurrentSurface(force = false, reason = "resume-post")
+            }
         }
     }
 
+    override fun onPause() {
+        resumed = false
+        super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        detach("stop")
+    }
+
+    override fun onDestroy() {
+        detach("destroy")
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (resumed) attachCurrentSurface(force = true, reason = "new-intent")
+    }
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        attachCurrentSurface(force = true, reason = "surface-created", holder = holder)
+    }
+
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (active?.get() === this) nativeBubbleSurfaceChanged(width, height)
+        if (active?.get() === this) {
+            nativeBubbleSurfaceChanged(width, height)
+        } else if (resumed) {
+            attachCurrentSurface(force = true, reason = "surface-changed", holder = holder)
+        }
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
+        detach("surface-destroyed")
+    }
+
+    private fun attachCurrentSurface(
+        force: Boolean,
+        reason: String,
+        holder: SurfaceHolder? = null,
+    ) {
+        if (fallbackStarted) return
+        val targetHolder = holder ?: if (::surface.isInitialized) surface.holder else return
+        val target = runCatching { targetHolder.surface }.getOrNull() ?: return
+        if (!target.isValid) return
+        if (!force && active?.get() === this) return
+        val data = intent?.dataString
+        val created = runCatching { nativeBubbleSurfaceCreated(target, data) }
+            .onFailure { Log.e(TAG, "Could not attach bubble ($reason)", it) }
+            .getOrDefault(false)
+        if (!created) {
+            Log.w(TAG, "Native bubble surface unavailable ($reason); forwarding to main activity")
+            fallbackToMain()
+            return
+        }
+        active = WeakReference(this)
+        applyScreenSecurity()
+        val frame = runCatching { targetHolder.surfaceFrame }.getOrNull()
+        if (frame != null && frame.width() > 0 && frame.height() > 0) {
+            nativeBubbleSurfaceChanged(frame.width(), frame.height())
+        }
+        Log.d(TAG, "Attached bubble surface ($reason) for ${data ?: "<no data>"}")
+    }
+
+    private fun detach(reason: String) {
         if (active?.get() !== this) return
         active = null
-        nativeBubbleSurfaceDestroyed()
+        runCatching { nativeBubbleSurfaceDestroyed() }
+            .onFailure { Log.e(TAG, "Could not detach bubble ($reason)", it) }
+        Log.d(TAG, "Detached bubble surface ($reason)")
+    }
+
+    private fun fallbackToMain() {
+        if (fallbackStarted) return
+        fallbackStarted = true
+        runCatching {
+            startActivity(Intent(this, RlobKitMainActivity::class.java).apply {
+                action = intent?.action ?: Intent.ACTION_VIEW
+                data = intent?.data
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            })
+        }.onFailure { Log.e(TAG, "Could not forward bubble to main activity", it) }
+        finish()
     }
 
     private fun applyScreenSecurity() {

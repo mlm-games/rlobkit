@@ -36,7 +36,13 @@ pub(crate) fn surface_created(
         return false;
     };
     *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = intent_data;
-    SUBSCRIBER.notify(BubbleEvent::Created { native_window })
+    if SUBSCRIBER.notify(BubbleEvent::Created { native_window }) {
+        true
+    } else {
+        log::warn!("bubble surface created without a registered renderer");
+        INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        false
+    }
 }
 
 pub(crate) fn surface_changed(width: u32, height: u32) {
