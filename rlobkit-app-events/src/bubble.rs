@@ -20,6 +20,10 @@ pub fn bubble_intent_data() -> String {
         .clone()
 }
 
+pub fn set_intent_data(data: String) {
+    *INTENT_DATA.lock().unwrap_or_else(|e| e.into_inner()) = data;
+}
+
 pub fn set_on_bubble_event(callback: impl Fn(BubbleEvent) + Send + Sync + 'static) {
     SUBSCRIBER.set(callback);
 }

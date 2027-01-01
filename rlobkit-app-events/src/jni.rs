@@ -460,6 +460,26 @@ pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceCreat
 
 #[cfg(all(feature = "jni-bridge", target_os = "android"))]
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleIntentChanged(
+    mut env: jni::EnvUnowned,
+    _this: jobject,
+    intent_data: jobject,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        let data = if intent_data.is_null() {
+            String::new()
+        } else {
+            let s = unsafe { jni::objects::JString::from_raw(env, intent_data) };
+            s.try_to_string(env)?
+        };
+        crate::bubble::set_intent_data(data);
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+}
+
+#[cfg(all(feature = "jni-bridge", target_os = "android"))]
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_rust_rlobkit_BubbleActivity_nativeBubbleSurfaceChanged(
     _env: jni::EnvUnowned,
     _this: jobject,

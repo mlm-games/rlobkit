@@ -19,6 +19,7 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
     private lateinit var surface: SurfaceView
     private var resumed = false
     private var fallbackStarted = false
+    private var attachedSurface: WeakReference<android.view.Surface>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,10 +60,10 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         resumed = true
-        attachCurrentSurface(force = true, reason = "resume")
+        attachCurrentSurface("resume")
         if (::surface.isInitialized) {
             surface.post {
-                if (resumed) attachCurrentSurface(force = false, reason = "resume-post")
+                if (resumed) attachCurrentSurface("resume-post")
             }
         }
     }
@@ -74,7 +75,6 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
 
     override fun onStop() {
         super.onStop()
-        detach("stop")
     }
 
     override fun onDestroy() {
@@ -85,18 +85,19 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (resumed) attachCurrentSurface(force = true, reason = "new-intent")
+        nativeBubbleIntentChanged(intent.dataString.orEmpty())
+        if (resumed) attachCurrentSurface("new-intent")
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
-        attachCurrentSurface(force = true, reason = "surface-created", holder = holder)
+        attachCurrentSurface("surface-created", holder)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (active?.get() === this) {
             nativeBubbleSurfaceChanged(width, height)
         } else if (resumed) {
-            attachCurrentSurface(force = true, reason = "surface-changed", holder = holder)
+            attachCurrentSurface("surface-changed", holder)
         }
     }
 
@@ -104,16 +105,16 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
         detach("surface-destroyed")
     }
 
-    private fun attachCurrentSurface(
-        force: Boolean,
-        reason: String,
-        holder: SurfaceHolder? = null,
-    ) {
+    private fun attachCurrentSurface(reason: String, holder: SurfaceHolder? = null) {
         if (fallbackStarted) return
         val targetHolder = holder ?: if (::surface.isInitialized) surface.holder else return
         val target = runCatching { targetHolder.surface }.getOrNull() ?: return
         if (!target.isValid) return
-        if (!force && active?.get() === this) return
+        if (active?.get() === this && attachedSurface?.get() === target) {
+            notifyFrame(targetHolder)
+            return
+        }
+        if (active?.get() === this) detach("surface-replaced")
         val data = intent?.dataString
         val created = runCatching { nativeBubbleSurfaceCreated(target, data) }
             .onFailure { Log.e(TAG, "Could not attach bubble ($reason)", it) }
@@ -123,17 +124,23 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
             fallbackToMain()
             return
         }
+        attachedSurface = WeakReference(target)
         active = WeakReference(this)
         applyScreenSecurity()
-        val frame = runCatching { targetHolder.surfaceFrame }.getOrNull()
+        notifyFrame(targetHolder)
+        Log.d(TAG, "Attached bubble surface ($reason) for ${data ?: "<no data>"}")
+    }
+
+    private fun notifyFrame(holder: SurfaceHolder) {
+        val frame = runCatching { holder.surfaceFrame }.getOrNull()
         if (frame != null && frame.width() > 0 && frame.height() > 0) {
             nativeBubbleSurfaceChanged(frame.width(), frame.height())
         }
-        Log.d(TAG, "Attached bubble surface ($reason) for ${data ?: "<no data>"}")
     }
 
     private fun detach(reason: String) {
         if (active?.get() !== this) return
+        attachedSurface = null
         active = null
         runCatching { nativeBubbleSurfaceDestroyed() }
             .onFailure { Log.e(TAG, "Could not detach bubble ($reason)", it) }
@@ -162,6 +169,7 @@ class BubbleActivity : Activity(), SurfaceHolder.Callback {
         surface: android.view.Surface,
         intentData: String?,
     ): Boolean
+    private external fun nativeBubbleIntentChanged(intentData: String)
     private external fun nativeBubbleSurfaceChanged(width: Int, height: Int)
     private external fun nativeBubbleSurfaceDestroyed()
     private external fun nativeBubbleTouch(action: Int, id: Int, x: Float, y: Float, timeMs: Long)
