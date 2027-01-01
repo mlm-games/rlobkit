@@ -59,6 +59,8 @@ pub fn post_room_conversation(
         None,
         true,
         true,
+        None,
+        None,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -105,6 +107,8 @@ pub fn post_room_conversation_with_icons(
         None,
         true,
         true,
+        None,
+        None,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -144,6 +148,8 @@ pub fn post_room_conversation_with_identity(
     self_name: Option<&str>,
     group_conversation: bool,
     sound: bool,
+    media_uri: Option<&str>,
+    media_mime: Option<&str>,
 ) {
     #[cfg(all(feature = "jni-bridge", target_os = "android"))]
     post_conversation_impl(
@@ -161,6 +167,8 @@ pub fn post_room_conversation_with_identity(
         self_name,
         group_conversation,
         sound,
+        media_uri,
+        media_mime,
     );
     #[cfg(not(all(feature = "jni-bridge", target_os = "android")))]
     {
@@ -179,6 +187,8 @@ pub fn post_room_conversation_with_identity(
             self_name,
             group_conversation,
             sound,
+            media_uri,
+            media_mime,
         );
     }
 }
@@ -323,6 +333,8 @@ fn post_conversation_impl(
     self_name: Option<&str>,
     group_conversation: bool,
     sound: bool,
+    media_uri: Option<&str>,
+    media_mime: Option<&str>,
 ) {
     use jni::objects::JObject;
     use jni::objects::JValue;
@@ -350,11 +362,15 @@ fn post_conversation_impl(
         let room_ref: &JObject = room_array.as_ref().map_or(&null, |a| a.as_ref());
         let sender_ref: &JObject = sender_array.as_ref().map_or(&null, |a| a.as_ref());
         let self_ref: &JObject = self_name.as_ref().map_or(&null, |s| s.as_ref());
+        let media_uri = media_uri.map(|value| env.new_string(value)).transpose()?;
+        let media_mime = media_mime.map(|value| env.new_string(value)).transpose()?;
+        let media_uri_ref: &JObject = media_uri.as_ref().map_or(&null, |s| s.as_ref());
+        let media_mime_ref: &JObject = media_mime.as_ref().map_or(&null, |s| s.as_ref());
         env.call_static_method(
             jni_str!("rust/rlobkit/NotificationHelper"),
             jni_str!("postConversationWithIdentity"),
             jni_sig!(
-                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B[BLjava/lang/String;ZZ)Z"
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;ZI[B[B[BLjava/lang/String;ZZLjava/lang/String;Ljava/lang/String;)Z"
             ),
             &[
                 JValue::Object(&context),
@@ -372,6 +388,8 @@ fn post_conversation_impl(
                 JValue::Object(self_ref),
                 JValue::Bool(group_conversation as _),
                 JValue::Bool(sound as _),
+                JValue::Object(media_uri_ref),
+                JValue::Object(media_mime_ref),
             ],
         )?;
         env.exception_catch()?;
@@ -452,6 +470,8 @@ fn post_conversation_with_image_impl(
         None,
         true,
         true,
+        None,
+        None,
     );
 }
 

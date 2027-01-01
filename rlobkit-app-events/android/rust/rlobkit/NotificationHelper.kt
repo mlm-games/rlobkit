@@ -241,10 +241,12 @@ object NotificationHelper {
         senderAvatar: ByteArray?,
         selfName: String?,
         groupConversation: Boolean,
-        sound: Boolean = true,
+        sound: Boolean,
+        mediaUri: String?,
+        mediaMime: String?,
     ): Boolean = postConversationImpl(
         ctx, tag, title, senderName, body, deepLink, bubbleClassName, vibrate, number,
-        image, roomAvatar, senderAvatar, selfName, groupConversation, sound
+        image, roomAvatar, senderAvatar, selfName, groupConversation, sound, mediaUri, mediaMime
     )
 
     private fun postConversationImpl(
@@ -263,6 +265,8 @@ object NotificationHelper {
         selfName: String? = null,
         groupConversation: Boolean = true,
         sound: Boolean = true,
+        mediaUri: String? = null,
+        mediaMime: String? = null,
     ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -328,9 +332,25 @@ object NotificationHelper {
                 val senderPerson = message.person?.let { person ->
                     Person.Builder().setName(person.name).build()
                 } ?: self
-                style.addMessage(message.text ?: "", message.timestamp, senderPerson)
+                val copied = Notification.MessagingStyle.Message(
+                    message.text ?: "",
+                    message.timestamp,
+                    senderPerson
+                )
+                if (message.dataMimeType != null && message.dataUri != null) {
+                    copied.setData(message.dataMimeType, message.dataUri)
+                }
+                style.addMessage(copied)
             }
-            style.addMessage(body, System.currentTimeMillis(), sender)
+            val current = Notification.MessagingStyle.Message(
+                body.ifEmpty { " " },
+                System.currentTimeMillis(),
+                sender
+            )
+            if (mediaUri != null && mediaMime != null) {
+                current.setData(mediaMime, Uri.parse(mediaUri))
+            }
+            style.addMessage(current)
 
             val builder = Notification.Builder(ctx, channel)
                 .setSmallIcon(smallRes)
